@@ -20,9 +20,12 @@ services:
     command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
     volumes: ["./toxiproxy.json:/config/toxiproxy.json:ro"]
     depends_on: [samba, samba1, ftp]
+    # On this Mac's loopback only. Without 127.0.0.1 Docker listens on every interface, and anyone on the same Wi-Fi
+    # could use Toxiproxy's API (no sign-in) to relay into this Mac, write to the guest share or try the test password.
+    # The Android emulator still reaches it: its 10.0.2.2 is this Mac's 127.0.0.1.
     ports:
-      - "8474:8474"
-      - "1445:1445"
-      - "1446:1446"
-      - "2121:2121"
-      - "30000-30009:30000-30009"
+      - "127.0.0.1:8474:8474"
+      - "127.0.0.1:1445:1445"
+      - "127.0.0.1:1446:1446"
+      - "127.0.0.1:2121:2121"
+      - "127.0.0.1:30000-30009:30000-30009"

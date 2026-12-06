@@ -32,6 +32,21 @@ public interface IFileFacts
 
     /// <summary>A volume-unique identity (volume serial + file id) when the file has more than one hard link, else null.</summary>
     string? HardLinkIdentity(string path);
+
+    /// <summary>
+    /// The real path of the folder at <paramref name="path"/>, read from the folder itself; null when it is not a folder,
+    /// is not there, or is a link and <paramref name="followLink"/> is false. SafeDelete keeps every deletion inside the
+    /// folder this names, so a folder switched for a link half-way through cannot lead it elsewhere.
+    /// </summary>
+    string? RealFolder(string path, bool followLink);
+
+    /// <summary>
+    /// Deletes one file, one link (the link itself, never its target) or one empty folder, but only when what is
+    /// actually opened, with every link on the way resolved, lies inside <paramref name="realRoot"/> (a path from
+    /// <see cref="RealFolder"/>). False: it lay elsewhere and nothing was deleted. Otherwise throws as File.Delete does
+    /// (FileNotFoundException, UnauthorizedAccessException, IOException). Read-only entries are deleted too.
+    /// </summary>
+    bool DeleteInside(string path, string realRoot, bool folder);
 }
 
 /// <summary>Which processes are running, to say "close Chrome first".</summary>
@@ -95,6 +110,62 @@ public sealed class PortableFileFacts : IFileFacts
     public bool IsPinned(FileAttributes attributes) => ((int)attributes & Pinned) != 0;
 
     public string? HardLinkIdentity(string path) => null;
+
+    public string? RealFolder(string path, bool followLink) => PortableDeletes.RealFolder(this, path, followLink);
+
+    public bool DeleteInside(string path, string realRoot, bool folder) => PortableDeletes.DeleteInside(this, path, realRoot, folder);
+}
+
+/// <summary>
+/// <see cref="IFileFacts.RealFolder"/> and <see cref="IFileFacts.DeleteInside"/> without Windows' handles: every folder
+/// between the root and the entry is checked to be a real folder just before the delete. Used off Windows and in tests;
+/// Windows checks the very handle it deletes through instead (WindowsFileFacts), which leaves no gap at all.
+/// </summary>
+public static class PortableDeletes
+{
+    public static string? RealFolder(IFileFacts facts, string path, bool followLink)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        try
+        {
+            var a = File.GetAttributes(path);
+            if (IsLink(facts, path, a))
+            {
+                if (!followLink) return null;
+                // Paths here are compared as written (links are not resolved), so the root stays the link's own path;
+                // DeleteInside then refuses any further link below it.
+                var target = new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true);
+                return target is DirectoryInfo { Exists: true } ? PathUtil.Normalize(path) : null;
+            }
+            return (a & FileAttributes.Directory) != 0 ? PathUtil.Normalize(path) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    public static bool DeleteInside(IFileFacts facts, string path, string realRoot, bool folder)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        string full = PathUtil.Normalize(path);
+        if (!PathUtil.IsUnder(full, realRoot, allowSame: folder)) return false;
+        for (string? dir = Path.GetDirectoryName(full); dir is not null && PathUtil.IsUnder(dir, realRoot, allowSame: false); dir = Path.GetDirectoryName(dir))
+        {
+            if (IsLink(facts, dir, File.GetAttributes(dir))) return false;      // a folder on the way became a link
+        }
+        var attrs = File.GetAttributes(full);
+        if (IsLink(facts, full, attrs))
+        {
+            if ((attrs & FileAttributes.Directory) != 0 && OperatingSystem.IsWindows()) Directory.Delete(full, recursive: false);   // removes the junction
+            else File.Delete(full);                                                                                                // unlink: the link, not its target
+            return true;
+        }
+        if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(full, attrs & ~FileAttributes.ReadOnly);   // Go's module cache and git objects are read-only
+        if (folder) Directory.Delete(full, recursive: false);
+        else File.Delete(full);
+        return true;
+    }
+
+    private static bool IsLink(IFileFacts facts, string path, FileAttributes a) =>
+        (a & FileAttributes.ReparsePoint) != 0 && facts.GetLinkKind(path, a) is LinkKind.Link or LinkKind.Unknown;
 }
 
 public sealed class SystemProcessProbe : IProcessProbe

@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using ArkCleanup.Platform;
+
 namespace ArkCleanup.Moving;
 
 /// <summary>The drive filled up while writing.</summary>
@@ -6,6 +9,18 @@ public sealed class DriveFullException : IOException
     public DriveFullException() : base(MoveWords.ReasonFull) { }
     public DriveFullException(string message) : base(message) { }
     public DriveFullException(string message, Exception inner) : base(message, inner) { }
+}
+
+/// <summary>
+/// A link (symbolic link, junction, mount point) below the drive's top folder. It is never followed (SPEC.md "On the
+/// drive", Links): one that pointed back into this PC would make the original its own "copy", and removing the
+/// original would then remove the only one.
+/// </summary>
+public sealed class LinkOnDriveException : IOException
+{
+    public LinkOnDriveException() : base(MoveWords.ReasonRejected) { }
+    public LinkOnDriveException(string message) : base(message) { }
+    public LinkOnDriveException(string message, Exception inner) : base(message, inner) { }
 }
 
 /// <summary>The drive stopped answering (unplugged, Wi-Fi gone, router restarted).</summary>
@@ -129,7 +144,53 @@ public sealed class FolderTarget(string root, IVolumeInfo? volume = null) : IMov
         return Task.FromResult<IMoveTarget>(new FolderTarget(Root, _volume));
     }
 
-    public string Full(string path) => Path.Combine(Root, path.Replace('/', Path.DirectorySeparatorChar));
+    /// <summary>
+    /// Where <paramref name="path"/> is on this PC. Throws <see cref="LinkOnDriveException"/> when any part of it below
+    /// <see cref="Root"/> is a link (SPEC.md "On the drive", Links); the top folder itself may be one. A cloud-files
+    /// reparse point (a OneDrive folder or file) is not a link and passes.
+    /// </summary>
+    public string Full(string path)
+    {
+        string at = Root;
+        foreach (var part in path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            at = Path.Combine(at, part);
+            if (!_realFolders.ContainsKey(at) && !ThereAndNotALink(at)) break;
+        }
+        return Path.Combine(Root, path.Replace('/', Path.DirectorySeparatorChar));
+    }
+
+    /// <summary>
+    /// True when the drive's <paramref name="path"/> is, on this PC, the original file's own path: then there is no
+    /// copy, and the original must stay. Asked just before every removal, whatever the earlier checks said.
+    /// </summary>
+    public static bool IsOriginal(IMoveTarget target, string path, string source)
+    {
+        string? copy = target switch { ILinkTarget linked => linked.LocalPath(path), FolderTarget folder => folder.Full(path), _ => null };
+        return copy is not null && PathUtil.Same(Path.GetFullPath(copy), Path.GetFullPath(source));
+    }
+
+    // Folders already seen to be real folders, so a share is not asked again for every file below them.
+    private readonly ConcurrentDictionary<string, bool> _realFolders = new(PathUtil.Comparer);
+
+    /// <summary>True: there, and not a link (a folder is remembered). False: not there yet. A link throws.</summary>
+    private bool ThereAndNotALink(string at)
+    {
+        FileAttributes a;
+        try { a = File.GetAttributes(at); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+        bool folder = (a & FileAttributes.Directory) != 0;
+        if ((a & FileAttributes.ReparsePoint) != 0)
+        {
+            FileSystemInfo info = folder ? new DirectoryInfo(at) : new FileInfo(at);
+            string? target;
+            try { target = info.LinkTarget; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { target = at; }   // unreadable: treated as a link
+            if (target is not null) throw new LinkOnDriveException();
+        }
+        if (folder) _realFolders.TryAdd(at, true);
+        return true;
+    }
 
     public Task EnsureFolderAsync(string path, CancellationToken ct) => Run(() => { Directory.CreateDirectory(Full(path)); return true; });
 

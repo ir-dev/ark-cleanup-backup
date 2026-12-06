@@ -21,6 +21,7 @@ import os
 import posixpath
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import time
@@ -30,6 +31,8 @@ from . import movecore as M
 
 FTP_TIMEOUT = 20
 F_NOCACHE = getattr(fcntl, "F_NOCACHE", 48)
+# Never follow a link on the drive (SPEC.md "On the drive", Links): opening one fails with ELOOP instead.
+O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 
 def _no_cache(fd: int) -> None:
@@ -154,7 +157,8 @@ def _parent(rel: str) -> str:
 
 class FolderWriter:
     def __init__(self, path: str, offset: int, truncate: bool):
-        flags = os.O_WRONLY | os.O_CREAT
+        # O_NOFOLLOW: a part file planted as a link to one of the person's files must not truncate that file.
+        flags = os.O_WRONLY | os.O_CREAT | O_NOFOLLOW
         self.fd = os.open(path, flags, 0o644)
         _no_cache(self.fd)
         if truncate:
@@ -189,8 +193,28 @@ class FolderDest:
         self._fs = fs
 
     def _p(self, rel: str) -> str:
+        """The full path of rel on the drive. A link anywhere below the drive's top folder is refused, never followed
+        (SPEC.md "On the drive", Links): one that pointed back into this Mac would make the original its own "copy",
+        and removing the original would then remove the only one. The top folder itself may be a link (~/Dropbox)."""
         parts = [p for p in rel.split("/") if p not in ("", ".", "..")]
+        path = self.root
+        for part in parts:
+            path = os.path.join(path, part)
+            try:
+                if stat.S_ISLNK(os.lstat(path).st_mode):
+                    raise Refused()
+            except OSError:
+                break                       # not there yet (nothing to follow), or the call that follows will say why
         return os.path.join(self.root, *parts)
+
+    def is_original(self, rel: str, source: str) -> bool:
+        """True when rel on the drive is the original file itself (the same file on the same disk): then there is no
+        copy, and the original must stay. Checked just before every removal, whatever the earlier checks said."""
+        try:
+            a, b = os.stat(self._p(rel)), os.stat(source)
+        except OSError:
+            return False
+        return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
 
     def _wrap(self, exc: OSError) -> MoveError:
         if exc.errno in (errno.ENOSPC, errno.EDQUOT):
@@ -244,7 +268,7 @@ class FolderDest:
 
     def read(self, rel: str, offset: int = 0, chunk: int = M.CHUNK) -> Iterator[bytes]:
         try:
-            with open(self._p(rel), "rb") as fh:
+            with os.fdopen(os.open(self._p(rel), os.O_RDONLY | O_NOFOLLOW), "rb") as fh:
                 _no_cache(fh.fileno())
                 fh.seek(offset)
                 while True:
@@ -278,12 +302,12 @@ class FolderDest:
 
     def read_text(self, rel: str) -> Optional[str]:
         try:
-            with open(self._p(rel), "r", encoding="utf-8") as fh:
+            with os.fdopen(os.open(self._p(rel), os.O_RDONLY | O_NOFOLLOW), "r", encoding="utf-8") as fh:
                 return fh.read()
         except FileNotFoundError:
             return None
-        except (OSError, UnicodeDecodeError):
-            return None
+        except (OSError, UnicodeDecodeError, Refused):
+            return None                     # a link reads as nothing there; writing there is refused
 
     def write_text(self, rel: str, text: str) -> None:
         tmp = rel + M.PART_SUFFIX
@@ -304,7 +328,7 @@ class FolderDest:
         try:
             with os.scandir(self._p(rel)) as it:
                 return sorted(e.name for e in it if e.is_dir(follow_symlinks=False) and not e.name.startswith("."))
-        except OSError:
+        except (OSError, Refused):
             return []
 
     def describe(self) -> dict:
@@ -529,7 +553,9 @@ class FtpDest:
         self._feat: List[str] = []
 
     # -- connection
-    def _open(self, tls: bool, verify: bool = False) -> ftplib.FTP:
+    def _open(self, tls: bool, verify: bool = False, before_login=None) -> ftplib.FTP:
+        """Connect, encrypt when tls, and sign in. before_login(conn) runs once the TLS handshake is done and before
+        the user name and password are sent: it may raise to stop there, with nothing about the sign-in sent."""
         if tls:
             ctx = ssl.create_default_context()
             if not verify:
@@ -545,6 +571,8 @@ class FtpDest:
             f.connect(self.host, self.port)
             if tls:
                 f.auth()
+                if before_login is not None:
+                    before_login(f)
             f.login(self.user, self.password)
             if tls:
                 f.prot_p()
@@ -557,12 +585,24 @@ class FtpDest:
                 pass
             raise
 
+    def _trust_before_login(self, cert_ok: bool):
+        """The check _open runs between the TLS handshake and the sign-in: server_trust decides on the certificate
+        first, so a server that is not trusted never receives the user name or password (SPEC.md "Servers beyond
+        home")."""
+        def check(conn: ftplib.FTP) -> None:
+            self.fingerprint = conn.fingerprint()
+            self.trust = M.server_trust(False, True, cert_ok, self.fingerprint, self.pin, self.plain_ok)
+            if self.trust != "ok":
+                raise AskCert(self.fingerprint) if self.trust == "ask_cert" else CertChanged()
+        return check
+
     def _open_away(self) -> None:
-        """Connect to a server beyond home, as far as server_trust allows (SPEC.md "Servers beyond home")."""
-        conn, cert_ok, offers_tls = None, False, True
+        """Connect to a server beyond home, as far as server_trust allows (SPEC.md "Servers beyond home").
+        The certificate is judged before the sign-in is sent (_trust_before_login), never after it."""
+        conn, offers_tls = None, True
         if self.tls is not False:
             try:
-                conn, cert_ok = self._open(True, verify=True), True
+                conn = self._open(True, verify=True, before_login=self._trust_before_login(True))
             except ssl.SSLCertVerificationError:
                 conn = None
             except ftplib.error_perm as e:
@@ -572,9 +612,10 @@ class FtpDest:
             except (ssl.SSLError, ftplib.error_reply, ftplib.error_temp):
                 offers_tls = False
             if conn is None and offers_tls:
-                # The certificate did not pass. Look at it without trusting it, then let server_trust decide.
+                # The certificate did not pass. Look at it without trusting it, and let server_trust decide before
+                # anything else is sent: an unknown or changed certificate stops here, ahead of the sign-in.
                 try:
-                    conn = self._open(True, verify=False)
+                    conn = self._open(True, verify=False, before_login=self._trust_before_login(False))
                 except ftplib.error_perm as e:
                     if str(e).startswith("530"):
                         raise SignIn()
@@ -582,14 +623,6 @@ class FtpDest:
         else:
             offers_tls = False
         if conn is not None:
-            self.fingerprint = conn.fingerprint()
-            self.trust = M.server_trust(False, True, cert_ok, self.fingerprint, self.pin, self.plain_ok)
-            if self.trust != "ok":
-                try:
-                    conn.close()
-                except Exception:
-                    pass
-                raise AskCert(self.fingerprint) if self.trust == "ask_cert" else CertChanged()
             self._conn, self.tls = conn, True
             return
         if self.tls is True:
@@ -676,6 +709,9 @@ class FtpDest:
 
     def fs(self) -> Optional[str]:
         return None
+
+    def is_original(self, rel: str, source: str) -> bool:
+        return False                        # a file on a server is never a file on this Mac
 
     def size(self, rel: str) -> int:
         try:

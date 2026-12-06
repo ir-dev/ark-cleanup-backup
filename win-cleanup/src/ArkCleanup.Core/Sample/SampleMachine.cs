@@ -158,6 +158,8 @@ public sealed class SampleFileFacts(IReadOnlyDictionary<string, long> sizes) : I
     public bool IsCloudPlaceholder(FileAttributes attributes) => _real.IsCloudPlaceholder(attributes);
     public bool IsPinned(FileAttributes attributes) => _real.IsPinned(attributes);
     public string? HardLinkIdentity(string path) => null;
+    public string? RealFolder(string path, bool followLink) => _real.RealFolder(path, followLink);
+    public bool DeleteInside(string path, string realRoot, bool folder) => _real.DeleteInside(path, realRoot, folder);
 }
 
 /// <summary>A pretend shell: a Recycle Bin folder inside the sample, and a disk whose free space grows as sample files go.</summary>

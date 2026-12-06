@@ -1216,6 +1216,8 @@ class Mover:
             return
         if self.dest.size(f["remote"]) != f["size"]:
             raise MoveError(MISMATCH)
+        if self.dest.is_original(f["remote"], f["source"]):
+            raise Refused()                  # the "copy" is the original itself: there is nothing else to keep
         try:
             assert_deletable(f["source"], self.home)
         except ActionError as e:

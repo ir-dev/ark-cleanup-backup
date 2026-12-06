@@ -51,6 +51,55 @@ public class WindowsTests
     }
 
     [Fact]
+    public void Deleting_through_a_handle_never_leaves_the_folder_even_through_a_junction()
+    {
+        // SafeDelete, elevated over Windows\Temp: what is deleted is what was opened and checked, never what a junction
+        // (made, or switched in, by anyone) leads to.
+        OnlyOnWindows();
+        string baseDir = Path.Combine(Path.GetTempPath(), "ark-win-delete-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            string x = Directory.CreateDirectory(Path.Combine(baseDir, "x")).FullName;
+            string outside = Directory.CreateDirectory(Path.Combine(baseDir, "outside")).FullName;
+            string keep = Path.Combine(outside, "keep.txt");
+            File.WriteAllText(keep, "keep");
+            string mine = Path.Combine(x, "mine.txt");
+            File.WriteAllText(mine, "mine");
+            string readOnly = Path.Combine(x, "read-only.txt");
+            File.WriteAllText(readOnly, "ro");
+            File.SetAttributes(readOnly, FileAttributes.ReadOnly);
+            string junction = Path.Combine(x, "j");
+            Cmd($"mklink /J \"{junction}\" \"{outside}\"");
+            var facts = new WindowsFileFacts();
+
+            string? root = facts.RealFolder(x, followLink: false);
+            Assert.NotNull(root);
+            Assert.Null(facts.RealFolder(junction, followLink: false));
+            Assert.NotNull(facts.RealFolder(junction, followLink: true));
+            Assert.False(facts.DeleteInside(Path.Combine(junction, "keep.txt"), root, folder: false));
+            Assert.True(File.Exists(keep));
+            Assert.True(facts.DeleteInside(mine, root, folder: false));
+            Assert.True(facts.DeleteInside(readOnly, root, folder: false));
+            Assert.True(facts.DeleteInside(junction, root, folder: true));          // the junction itself
+            Assert.True(File.Exists(keep));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(x));
+
+            // And the whole walk: a junction inside is removed as a junction, what it leads to stays.
+            Directory.CreateDirectory(Path.Combine(x, "sub"));
+            File.WriteAllText(Path.Combine(x, "sub", "old.tmp"), "old");
+            Cmd($"mklink /J \"{junction}\" \"{outside}\"");
+            var outcome = new SafeDelete(facts).Whole(x);
+            Assert.False(Directory.Exists(x));
+            Assert.True(File.Exists(keep));
+            Assert.Equal(1, outcome.FilesDeleted);
+        }
+        finally
+        {
+            try { Directory.Delete(baseDir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public void Hard_links_are_one_file_not_two_copies()
     {
         OnlyOnWindows();

@@ -28,4 +28,7 @@ it halfway through a file.
 - The FTP server is Debian's vsftpd behind an init process (`init: true`). Alpine's vsftpd 3.0.5 segfaulted
   (exit 139) after the first TLS session, and vsftpd as PID 1 exited after each session. Every service restarts
   by itself (`restart: unless-stopped`).
+- Every port is published on `127.0.0.1` only (`compose.yaml`), so nothing else on the network can reach the rig: not
+  its guest share, not the test password, not Toxiproxy's API, which has no sign-in. Keep it that way; a real phone
+  or another computer tests against a real router instead.
 - These are test passwords for a container that only listens on this Mac. They are not secrets.

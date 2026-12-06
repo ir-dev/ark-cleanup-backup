@@ -76,4 +76,88 @@ public sealed class WindowsFileFacts : IFileFacts
         if (h.IsInvalid || !Native.GetFileInformationByHandle(h, out var info) || info.NumberOfLinks < 2) return null;
         return $"{info.VolumeSerialNumber:X8}:{info.FileIndexHigh:X8}{info.FileIndexLow:X8}";
     }
+
+    // ------------------------------------------------------------------ deleting through a handle (SafeDelete)
+    private const uint AttrReadOnly = 0x1, AttrReparsePoint = 0x400, SettableAttributes = 0x3127;   // R, H, S, A, normal, temporary, offline, not indexed
+
+    public string? RealFolder(string path, bool followLink)
+    {
+        uint flags = Native.FlagBackupSemantics | (followLink ? 0 : Native.FlagOpenReparsePoint);
+        using var h = Native.CreateFile(path, Native.FileReadAttributes, Native.ShareAll, 0, Native.OpenExisting, flags, 0);
+        if (h.IsInvalid || !TagInfo(h, out uint attrs, out uint tag) || (attrs & Native.AttrDirectory) == 0) return null;
+        if ((attrs & AttrReparsePoint) != 0 && Classify(tag) is LinkKind.Link or LinkKind.Unknown) return null;
+        return FinalPath(h);
+    }
+
+    /// <summary>
+    /// Opens the entry once, without following a link at its end, and deletes through that same handle only when the
+    /// handle's own final path (every junction on the way resolved by Windows) is inside <paramref name="realRoot"/>.
+    /// So no switch made after the check can redirect the delete: the object checked is the object deleted.
+    /// </summary>
+    public unsafe bool DeleteInside(string path, string realRoot, bool folder)
+    {
+        const uint flags = Native.FlagBackupSemantics | Native.FlagOpenReparsePoint;
+        var h = Native.CreateFile(path, Native.AccessDelete | Native.FileReadAttributes | Native.FileWriteAttributes, Native.ShareAll, 0, Native.OpenExisting, flags, 0);
+        if (h.IsInvalid && System.Runtime.InteropServices.Marshal.GetLastPInvokeError() == Native.ErrorAccessDenied)
+        {
+            h.Dispose();     // allowed to delete it but not to change its attributes: fine unless it is read-only
+            h = Native.CreateFile(path, Native.AccessDelete | Native.FileReadAttributes, Native.ShareAll, 0, Native.OpenExisting, flags, 0);
+        }
+        using (h)
+        {
+            if (h.IsInvalid) throw Error(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), path);
+            string? final = FinalPath(h);
+            if (final is null || !PathUtil.IsUnder(final, realRoot, allowSame: folder)) return false;
+            var ex = new Native.FileDispositionInformationEx { Flags = Native.DispositionDelete | Native.DispositionIgnoreReadOnly };
+            if (Native.SetFileInformationByHandle(h, Native.FileDispositionInfoExClass, &ex, (uint)sizeof(Native.FileDispositionInformationEx))) return true;
+            int err = System.Runtime.InteropServices.Marshal.GetLastPInvokeError();
+            if (err is not (Native.ErrorInvalidParameter or Native.ErrorNotSupported or Native.ErrorInvalidFunction)) throw Error(err, path);
+            // Windows before 1809, or a file system without the Ex form (FAT): clear read-only through the handle, then
+            // the plain form.
+            if (TagInfo(h, out uint attrs, out _) && (attrs & AttrReadOnly) != 0)
+            {
+                uint keep = attrs & SettableAttributes & ~AttrReadOnly;
+                var basic = new Native.FileBasicInformation { FileAttributes = keep == 0 ? Native.AttrNormal : keep };
+                Native.SetFileInformationByHandle(h, Native.FileBasicInfoClass, &basic, (uint)sizeof(Native.FileBasicInformation));
+            }
+            var plain = new Native.FileDispositionInformation { DeleteFile = 1 };
+            if (!Native.SetFileInformationByHandle(h, Native.FileDispositionInfoClass, &plain, (uint)sizeof(Native.FileDispositionInformation)))
+                throw Error(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), path);
+            return true;
+        }
+    }
+
+    private static unsafe bool TagInfo(Microsoft.Win32.SafeHandles.SafeFileHandle h, out uint attributes, out uint tag)
+    {
+        var info = default(Native.FileAttributeTagInformation);
+        bool ok = Native.GetFileInformationByHandleEx(h, Native.FileAttributeTagInfoClass, &info, (uint)sizeof(Native.FileAttributeTagInformation));
+        attributes = info.FileAttributes;
+        tag = info.ReparseTag;
+        return ok;
+    }
+
+    /// <summary>The handle's path as Windows resolved it, without the \\?\ prefix; null when Windows will not say.</summary>
+    private static unsafe string? FinalPath(Microsoft.Win32.SafeHandles.SafeFileHandle h)
+    {
+        var buf = new char[1024];
+        uint n;
+        fixed (char* p = buf) n = Native.GetFinalPathNameByHandle(h, p, (uint)buf.Length, 0);
+        if (n >= buf.Length)
+        {
+            buf = new char[n + 1];
+            fixed (char* p = buf) n = Native.GetFinalPathNameByHandle(h, p, (uint)buf.Length, 0);
+        }
+        if (n == 0 || n >= buf.Length) return null;
+        string s = new(buf, 0, (int)n);
+        if (s.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + s[8..];
+        return s.StartsWith(@"\\?\", StringComparison.Ordinal) ? s[4..] : s;
+    }
+
+    private static Exception Error(int err, string path) => err switch
+    {
+        Native.ErrorFileNotFound => new FileNotFoundException(null, path),
+        Native.ErrorPathNotFound => new DirectoryNotFoundException(path),
+        Native.ErrorAccessDenied => new UnauthorizedAccessException(path),
+        _ => new IOException(new System.ComponentModel.Win32Exception(err).Message, unchecked((int)0x80070000) | err),
+    };
 }

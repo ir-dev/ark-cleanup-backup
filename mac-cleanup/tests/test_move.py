@@ -6,7 +6,9 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import socket
+import ssl
 import sys
 import tempfile
 import time
@@ -20,7 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ark_cleanup import dest as Dmod  # noqa: E402
 from ark_cleanup import mover as Mmod  # noqa: E402
 from ark_cleanup import movecore as M  # noqa: E402
-from ark_cleanup.dest import DriveFull, DriveGone, FolderDest, FtpDest, NotHome  # noqa: E402
+from ark_cleanup.dest import (AskCert, CertChanged, DriveFull, DriveGone, FolderDest, FtpDest, NotHome,  # noqa: E402
+                              Refused)
 from ark_cleanup.mover import Mover  # noqa: E402
 from ark_cleanup.scanner import Item  # noqa: E402
 
@@ -367,6 +370,41 @@ class Engine(Base):
         self.assertTrue(self.remote("Movies/other (2).mov").is_file())
         self.assertEqual(len(list(self.remote("Movies/x").parent.glob("*.mov"))), 3)
 
+    def test_link_on_the_drive_is_refused_and_the_original_stays(self):
+        """A drive whose device folder is a link back into this Mac (SPEC.md "On the drive", Links) would make the
+        original its own "copy", and removing it would lose the file. The move is refused before anything is written."""
+        a = self.make_file("Movies/a.mov", 2 * MB, 21)
+        before = sha(a)
+        (self.drive / M.ROOT).mkdir()
+        os.symlink(self.home, self.drive / M.ROOT / M.device_folder("Test Mac"))
+        with self.assertRaises(Refused):
+            self.run_move(self.mover(), [self.item(a)])
+        self.assertTrue(a.is_file())
+        self.assertEqual(sha(a), before)
+
+    def test_part_file_planted_as_a_link_is_not_followed(self):
+        """A part file on the drive that links to one of the person's files must not truncate or overwrite it."""
+        a = self.make_file("Movies/a.mov", 2 * MB, 22)
+        victim = self.make_file("Pictures/keep.jpg", 1 * MB, 23)
+        before = sha(victim)
+        part = self.drive / M.ROOT / M.device_folder("Test Mac") / "Movies" / M.part_name("a.mov")
+        part.parent.mkdir(parents=True)
+        os.symlink(victim, part)
+        _plan, st = self.run_move(self.mover(), [self.item(a)])
+        self.assertEqual(sha(victim), before)
+        self.assertTrue(a.is_file(), "the original goes only after a real copy was checked")
+        self.assertEqual([f["state"] for f in st["files"]], ["failed"], st)
+
+    def test_the_original_itself_is_never_taken_for_its_copy(self):
+        a = self.make_file("Movies/a.mov", 1 * MB, 24)
+        d = FolderDest(str(self.drive))
+        (self.drive / M.ROOT).mkdir()
+        os.link(a, self.drive / M.ROOT / "same.mov")                 # the same file under a second name
+        shutil.copyfile(a, self.drive / M.ROOT / "copy.mov")          # a real copy
+        self.assertTrue(d.is_original(M.ROOT + "/same.mov", str(a)))
+        self.assertFalse(d.is_original(M.ROOT + "/copy.mov", str(a)))
+        self.assertFalse(d.is_original(M.ROOT + "/missing.mov", str(a)))
+
     def test_full_drive_stops_cleanly(self):
         a = self.make_file("Movies/a.mov", 9 * MB, 15)
         b = self.make_file("Movies/b.mov", 5 * MB, 16)
@@ -497,6 +535,30 @@ class Guard(unittest.TestCase):
             return r
         f.sendcmd = send
         self.assertEqual(f.makepasv(), ("192.168.1.1", 30000))
+
+    def test_beyond_home_certificate_is_judged_before_the_sign_in(self):
+        """A server beyond home whose certificate cannot be checked, or is not the one the person accepted, never
+        receives the user name or password: server_trust runs between the TLS handshake and the sign-in."""
+        logins = []
+
+        def auth(conn):
+            if conn.context.verify_mode == ssl.CERT_REQUIRED:
+                raise ssl.SSLCertVerificationError("self-signed certificate")
+            return "234 AUTH TLS OK"
+
+        with mock.patch.object(Dmod._TlsFTP, "connect", lambda self, *a, **k: "220 hello"), \
+                mock.patch.object(Dmod._TlsFTP, "auth", auth), \
+                mock.patch.object(Dmod._TlsFTP, "login", lambda self, user="", passwd="", *a: logins.append(user)), \
+                mock.patch.object(Dmod._TlsFTP, "prot_p", lambda self: "200 PROT P"), \
+                mock.patch.object(Dmod._TlsFTP, "set_pasv", lambda self, on: None), \
+                mock.patch.object(Dmod._TlsFTP, "fingerprint", lambda self: "ab" * 32), \
+                mock.patch.object(Dmod._TlsFTP, "close", lambda self: None):
+            for pin, refusal in ((None, AskCert), ("cd" * 32, CertChanged)):
+                d = FtpDest("files.example.com", 21, "alice", "s3cret", "/", beyond=True, pin=pin)
+                d.is_home = lambda host, port=0: False
+                with self.assertRaises(refusal):
+                    d.connect()
+                self.assertEqual(logins, [], "the sign-in was sent before the certificate was judged")
 
 
 @unittest.skipUnless(rig_up(), "test drive not running (move-spec/test-drive/rig.sh up)")

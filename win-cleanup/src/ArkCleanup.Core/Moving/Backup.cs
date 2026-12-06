@@ -603,6 +603,7 @@ public static class MakeRoom
     private static async Task<bool> SameCopyAsync(RoomOptions o, string onDrive, DriveIndexEntry e, CancellationToken ct)
     {
         if (await o.Target.SizeAsync(onDrive, ct).ConfigureAwait(false) != e.Size) return false;
+        if (FolderTarget.IsOriginal(o.Target, onDrive, e.Source)) return false;   // the original itself: comparing would always agree
         if (o.Target is ILinkTarget cloud)
         {
             // Already online-only: the sync app only does that to a file it has uploaded. Reading it would download it again.

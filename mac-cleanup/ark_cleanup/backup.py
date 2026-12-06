@@ -771,6 +771,8 @@ class Backup:
         the sync app's word that it is uploaded (reading it would download it again)."""
         if dest.size(full) != e["size"]:
             return False
+        if dest.is_original(full, e["source"]):
+            return False                     # the original itself, not a copy of it: comparing would always agree
         if isinstance(dest, CloudDest):
             local = dest.local_path(full)
             try:

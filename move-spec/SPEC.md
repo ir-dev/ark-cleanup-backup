@@ -215,6 +215,16 @@ the numbered steps above under the video, and shows the steps alone when the vid
     `ARK Cleanup` folder: the leading `ARK Cleanup/` of every path maps onto it, and nothing is nested twice.
   - *A cloud folder on a computer:* if `<cloud folder>/Apps/ARK Cleanup` is already there (a phone made it), use
     it; otherwise `<cloud folder>/ARK Cleanup`. So a phone's backup can be brought back on the computer.
+- **Links.** Anyone who can write to the drive can put a link on it. A link to the person's own home folder would
+  make each original its own "copy", which the app would then remove. So:
+  - Below the chosen folder (the chosen folder itself may be a link), the app never follows a symbolic link,
+    junction or mount point. It never writes, reads or lists through one, and never opens a `.ark-part` that is one.
+    Such a file fails with "the drive would not accept it", and its original stays.
+  - A cloud-files placeholder (OneDrive, iCloud) is not a link.
+  - Before removing an original, the app checks that the checked copy is not the original itself. That is the same
+    file on a Mac. On Windows it is the same path, because a cloud copy on the same disk can be a hard link (see "The
+    move", "Cloud folders change three steps"). If it is, the file fails the same way.
+  - A backup never counts the original as its own copy.
 - **Device name:**
   - Mac: `scutil --get ComputerName`;
   - Windows: `Environment.MachineName`;

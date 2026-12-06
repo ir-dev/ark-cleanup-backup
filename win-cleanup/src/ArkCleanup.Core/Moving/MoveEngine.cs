@@ -646,6 +646,9 @@ public sealed class MoveEngine(MoveOptions o)
         {
             if (fi.Length != f.Size || DriveFiles.Ms(fi.LastWriteTimeUtc) != f.Mtime)
                 throw new MoveSkippedException(MoveWords.ReasonChanged) { DeletePart = false };
+            // The "copy" must not be the original itself (SPEC.md "On the drive", Links): then there is nothing to keep.
+            if (FolderTarget.IsOriginal(_target!, f.Remote, f.Source))
+                throw new MoveSkippedException(MoveWords.ReasonRejected) { State = MoveState.Failed, DeletePart = false };
             string? reason = o.Remover.Remove(f.Source);
             if (reason is not null) throw new MoveSkippedException(reason) { DeletePart = false };
         }

@@ -102,6 +102,55 @@ public sealed class MoveEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task A_link_on_the_drive_back_into_the_PC_is_refused_and_the_original_stays()
+    {
+        // SPEC.md "On the drive", Links: the device folder links to the profile, so the "copy" would be the original
+        // itself, and removing the original would lose the only one.
+        var target = new FolderTarget(_drive);
+        var d = await Drive(target);
+        string file = Local("Videos/clip.mp4", 2 * MiB, 7);
+        string sum = Sha(file);
+        Directory.CreateSymbolicLink(Path.Combine(_drive, "ARK Cleanup", "TEST-PC"), _profile);
+        var job = Plan(d, file);
+
+        var summary = await Engine(target).RunAsync(job, new MoveControl(), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, summary.Moved);
+        Assert.Equal(MoveState.Failed, job.Files.Single().State);
+        Assert.True(File.Exists(file));
+        Assert.Equal(sum, Sha(file));
+    }
+
+    [Fact]
+    public async Task A_part_file_planted_as_a_link_is_never_written_through()
+    {
+        var target = new FolderTarget(_drive);
+        var d = await Drive(target);
+        string file = Local("Videos/clip.mp4", 2 * MiB, 8);
+        string victim = Local("Documents/keep.docx", 1 * MiB, 9);
+        string victimSum = Sha(victim);
+        string part = Path.Combine(Path.GetDirectoryName(OnDrive("Videos/clip.mp4"))!, MoveCore.PartName("clip.mp4"));
+        Directory.CreateDirectory(Path.GetDirectoryName(part)!);
+        File.CreateSymbolicLink(part, victim);
+        var job = Plan(d, file);
+
+        await Engine(target).RunAsync(job, new MoveControl(), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(victimSum, Sha(victim));
+        Assert.True(File.Exists(file), "the original goes only after a real copy was checked");
+        Assert.Equal(MoveState.Failed, job.Files.Single().State);
+    }
+
+    [Fact]
+    public void The_original_itself_is_never_taken_for_its_copy()
+    {
+        string file = Local("Videos/clip.mp4", 1024, 10);
+        var target = new FolderTarget(_base);
+        Assert.True(FolderTarget.IsOriginal(target, "Users/ada/Videos/clip.mp4", file));
+        Assert.False(FolderTarget.IsOriginal(target, "drive/ARK Cleanup/TEST-PC/Videos/clip.mp4", file));
+    }
+
+    [Fact]
     public async Task Cut_at_a_random_chunk_then_resumed_gives_the_right_file_once()
     {
         var rnd = new Random(42);

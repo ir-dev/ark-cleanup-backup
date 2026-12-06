@@ -56,6 +56,35 @@ internal static unsafe partial class Native
 
     public const uint FileReadAttributes = 0x80, ShareAll = 0x7, OpenExisting = 3, FlagBackupSemantics = 0x02000000, FlagOpenReparsePoint = 0x00200000;
 
+    // Deleting through a handle (SafeDelete): what is deleted is exactly what was opened and checked.
+    public const uint AccessDelete = 0x00010000, FileWriteAttributes = 0x100;
+    public const int FileBasicInfoClass = 0, FileDispositionInfoClass = 4, FileAttributeTagInfoClass = 9, FileDispositionInfoExClass = 21;
+    public const uint DispositionDelete = 0x1, DispositionIgnoreReadOnly = 0x10;
+    public const int ErrorFileNotFound = 2, ErrorPathNotFound = 3, ErrorAccessDenied = 5, ErrorInvalidFunction = 1, ErrorInvalidParameter = 87, ErrorNotSupported = 50;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileAttributeTagInformation { public uint FileAttributes, ReparseTag; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileDispositionInformationEx { public uint Flags; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileDispositionInformation { public byte DeleteFile; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileBasicInformation { public long CreationTime, LastAccessTime, LastWriteTime, ChangeTime; public uint FileAttributes; }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, void* info, uint size);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, void* info, uint size);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
+    public static partial uint GetFinalPathNameByHandle(SafeFileHandle file, char* path, uint length, uint flags);
+
     [LibraryImport("kernel32.dll", EntryPoint = "GetFileAttributesW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     public static partial uint GetFileAttributes(string fileName);
 

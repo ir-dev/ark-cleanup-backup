@@ -64,7 +64,11 @@ ARK_CLEANUP_EDITIONS="store" packaging/mac/build.sh                   # only the
 4. **Try each artifact on a clean Windows PC or VM** — `packaging/Test-Install.ps1` (elevated, from `dist\<version>`) runs the
    install/use/uninstall checks for the zip, MSI and MSIX and prints PASS/FAIL; then (Windows Sandbox works for the MSI and portable zip): install, scan,
    clean "Safe to clean", run one Windows task (MSI: UAC prompt, the task runs, Application event log has a "ARK Cleanup" entry),
-   uninstall. For the Store package: `Add-AppxPackage -Path …msix -AllowUnsigned` (Developer Mode) on a test machine.
+   uninstall. The Store package cannot be installed as built: Windows installs an unsigned package only when its `Publisher`
+   ends with Microsoft's "unsigned" OID marker, and the publisher Partner Center assigns has none. Test the organisation MSIX or
+   the portable zip instead (the same app; the Store edition only never elevates). To try the Store package itself, sign a
+   copy with a throwaway certificate whose subject equals `identity.json` › `store` › `publisher`, trust that certificate in
+   *Local Machine › Trusted People*, `Add-AppxPackage` the copy, and upload the unsigned original.
 5. **Microsoft Store**: Partner Center › your app › Start a submission › Packages › upload the `.msixupload`; fill the rest
    from `store/partner-center.md` and `store/listing.md`; screenshots from `store/screenshots/`. First submissions take a few days.
 6. **GitHub release** (if you publish the MSI there): tag `win-v<version>`, attach the MSIs, zips and `SHA256SUMS.txt`; the
