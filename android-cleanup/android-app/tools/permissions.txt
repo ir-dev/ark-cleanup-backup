@@ -1,0 +1,42 @@
+# Every permission ARK Cleanup asks for, exactly. One more or one fewer fails:
+#   tools/release.sh        aapt2 on the built APK (build-time list, so the max= lines are all there)
+#   tools/smoke_release.py  the release build installed on a phone or emulator
+#   FlowTest                theAppAsksForExactlyTheListedPermissions keeps the same list in Kotlin: change both together.
+# app/src/main/AndroidManifest.xml says why each one is there; app libraries add the ones marked "library".
+#   max=N      only up to that Android API level (Android itself leaves it out on newer phones)
+#   all-files  only in the build with All files access, not in the -PwithoutAllFiles one
+#   {package}  the app's own package name
+
+# Move to a drive (NETWORK-STORAGE.md "Android")
+android.permission.INTERNET
+android.permission.RUN_USER_INITIATED_JOBS
+android.permission.ACCESS_WIFI_STATE max=30
+
+# Storage
+android.permission.MANAGE_EXTERNAL_STORAGE all-files
+android.permission.READ_EXTERNAL_STORAGE max=29
+android.permission.WRITE_EXTERNAL_STORAGE max=29
+
+# Apps, notifications
+android.permission.PACKAGE_USAGE_STATS
+android.permission.REQUEST_DELETE_PACKAGES
+android.permission.POST_NOTIFICATIONS
+
+# Device check-up (Care)
+android.permission.VIBRATE
+android.permission.RECORD_AUDIO
+android.permission.CAMERA
+android.permission.READ_CONTACTS
+android.permission.ACCESS_COARSE_LOCATION
+android.permission.ACCESS_FINE_LOCATION
+android.permission.BLUETOOTH max=30
+android.permission.BLUETOOTH_SCAN
+android.permission.NFC
+android.permission.ACCESS_NETWORK_STATE
+android.permission.USE_BIOMETRIC
+
+# library: WorkManager (the daily visit, and the move's steps on Android 8-13)
+android.permission.WAKE_LOCK
+android.permission.RECEIVE_BOOT_COMPLETED
+# library: androidx.core (receivers registered as not exported)
+{package}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

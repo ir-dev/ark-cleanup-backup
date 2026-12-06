@@ -1,0 +1,736 @@
+using System.Globalization;
+using System.Security;
+using System.Security.Cryptography;
+using ArkCleanup.Audit;
+using ArkCleanup.Platform;
+
+namespace ArkCleanup.Moving;
+
+/// <summary>What Back up by itself reads besides the battery (move-spec/SPEC.md, auto_may_run). Null = unknown.</summary>
+public interface IBackupConditions
+{
+    /// <summary>Windows' battery saver is on.</summary>
+    bool? BatterySaver();
+    /// <summary>The PC has a network connection.</summary>
+    bool? Online();
+    /// <summary>The connection is one Windows counts as metered (a phone's hotspot, a data plan).</summary>
+    bool? Metered();
+}
+
+public sealed class NoBackupConditions : IBackupConditions
+{
+    public static readonly NoBackupConditions Instance = new();
+    public bool? BatterySaver() => null;
+    public bool? Online() => null;
+    public bool? Metered() => null;
+}
+
+/// <summary>
+/// The background job that wakes Back up by itself (Windows: a per-user scheduled task). An edition that cannot keep
+/// one (Microsoft Store, organisation MSIX) backs up while the app is open instead.
+/// </summary>
+public interface IBackupSchedule
+{
+    bool Supported { get; }
+    /// <summary>Registers or updates the job (<paramref name="on"/>), or removes it. False when the system refused.</summary>
+    bool Apply(bool on, bool onBattery, bool needsNetwork);
+}
+
+public sealed class NoBackupSchedule : IBackupSchedule
+{
+    public static readonly NoBackupSchedule Instance = new();
+    public bool Supported => false;
+    public bool Apply(bool on, bool onBattery, bool needsNetwork) => false;
+}
+
+/// <summary>
+/// Keeps the background job in step with backup.json and the organisation's policy. What was registered is kept in
+/// backup-task.txt, so Task Scheduler is asked only when something changed: the switch, "Also on battery", the kind
+/// of drive, or where the app is (a portable copy that was moved).
+/// </summary>
+public static class BackupScheduler
+{
+    /// <summary>Should a job exist at all?</summary>
+    public static bool Wanted(BackupSettings s, Policy.ArkCleanupPolicy policy) =>
+        s.On && s.DriveId.Length > 0 && policy.AllowBackup && policy.AllowMoveToDrive;
+
+    /// <summary>Null: nothing to do (or this edition keeps no job). True: registered or removed. False: Windows refused.</summary>
+    public static bool? Sync(MoveStore store, IBackupSchedule schedule, Policy.ArkCleanupPolicy policy, string exe)
+    {
+        if (!schedule.Supported) return null;
+        var s = store.Backup();
+        string? had = store.TaskNote();
+        if (!Wanted(s, policy))
+        {
+            if (had is null) return null;
+            bool gone = schedule.Apply(false, false, false);
+            if (gone) store.SaveTaskNote(null);
+            return gone;
+        }
+        var drive = store.Drive(s.DriveId);
+        bool needsNetwork = drive is not null && !DriveService.IsLocal(drive);
+        string want = $"{exe}|battery={s.OnBattery}|network={needsNetwork}";
+        if (string.Equals(had, want, StringComparison.Ordinal)) return null;
+        bool ok = schedule.Apply(true, s.OnBattery, needsNetwork);
+        if (ok) store.SaveTaskNote(want);
+        return ok;
+    }
+}
+
+/// <summary>Everything a backup run needs.</summary>
+public sealed class BackupOptions
+{
+    public required MoveStore Store { get; init; }
+    public required DriveService Drives { get; init; }
+    /// <summary>The user profile: what a file's place on the drive is relative to.</summary>
+    public required string Profile { get; init; }
+    public IFileFacts Facts { get; init; } = new PortableFileFacts();
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+    public Action<AuditRecord>? Audit { get; init; }
+    /// <summary>Files per journal: a run is as many journals in a row as it takes, so the journal file stays small.</summary>
+    public int Batch { get; init; } = 200;
+    /// <summary>Bytes per write call inside a chunk (tests make it small).</summary>
+    public int Block { get; init; } = 256 * 1024;
+    /// <summary>Tests: a further reason to stop cleanly (a run "cut at a random chunk").</summary>
+    public Func<bool>? AlsoYield { get; init; }
+}
+
+public sealed record BackupProgress(int Done, int Total);
+
+/// <summary>How a run ended. <see cref="Wait"/> is "" or a code of SPEC.md "Why a backup waits".</summary>
+public sealed record BackupResult
+{
+    /// <summary>False when nothing was tried: off, not due yet, or another backup is running.</summary>
+    public bool Ran { get; init; }
+    public string Wait { get; init; } = "";
+    public int Copied { get; init; }
+    public int Failed { get; init; }
+    public int Waiting { get; init; }
+    public int Safe { get; init; }
+    public RoomResult? Room { get; init; }
+}
+
+/// <summary>
+/// Back up by itself (move-spec/SPEC.md): one drive, chosen folders, no clicks. A run asks <see cref="MoveCore.AutoDue"/>
+/// and <see cref="MoveCore.AutoMayRun"/> first and stops at once when there is nothing to do; connects without ever
+/// asking for a password; picks with <see cref="MoveCore.BackupPick"/>; and sends each file through the move engine
+/// with the original kept. It gives way to a move started by hand after its current chunk, and carries on from its
+/// journal at the next run. Then Make room by itself, when it is on.
+/// </summary>
+public sealed class BackupRunner(BackupOptions o)
+{
+    private string _why = "";
+    private long _lastConditions;
+    private bool _checked;
+
+    /// <summary>The check that costs nothing: is Back up by itself on, with a drive, and due? Only backup.json and the clock are read.</summary>
+    public static bool IsDue(MoveStore store, TimeProvider time)
+    {
+        var s = store.Backup();
+        if (!s.On || s.DriveId.Length == 0) return false;
+        return MoveCore.AutoDue(time.GetUtcNow().ToUnixTimeSeconds(), s.LastTry > 0 ? s.LastTry : null, s.Failures);
+    }
+
+    /// <summary>The folders a new backup starts with on Windows: Pictures and Videos.</summary>
+    public static List<string> DefaultFolders(KnownFolders folders) =>
+        new[] { folders.Pictures, folders.Videos }.Where(f => !string.IsNullOrEmpty(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>What auto_may_run is asked, from this PC's readings.</summary>
+    public AutoInput Conditions(BackupSettings s, DriveRecord? drive)
+    {
+        var (pct, charging) = o.Drives.Power.Read();
+        var c = o.Drives.Conditions;
+        return new AutoInput
+        {
+            Charging = charging, Battery = pct, Saver = c.BatterySaver(), Hot = null, Online = c.Online(), Metered = c.Metered(),
+            Local = drive is not null && DriveService.IsLocal(drive), OnBattery = s.OnBattery, OnMetered = s.OnMetered,
+        };
+    }
+
+    /// <summary>
+    /// One run. <paramref name="byHand"/> is Back up now: it skips auto_due and auto_may_run (the person asked), but
+    /// should_pause still applies. Never throws for what a drive or a file does; cancelling throws.
+    /// </summary>
+    public async Task<BackupResult> RunAsync(bool byHand, IProgress<BackupProgress>? progress, CancellationToken ct, IProgress<RoomProgress>? roomProgress = null)
+    {
+        var policy = o.Drives.Policy;
+        var s = OwnFolders.Clean(o.Store.Backup());
+        if (!policy.AllowBackup || !policy.AllowMoveToDrive || s.DriveId.Length == 0 || (!s.On && !byHand)) return new BackupResult();
+        long startS = o.Time.GetUtcNow().ToUnixTimeSeconds();
+        if (!byHand && !MoveCore.AutoDue(startS, s.LastTry > 0 ? s.LastTry : null, s.Failures)) return new BackupResult { Wait = s.Wait, Safe = s.Safe, Waiting = s.Waiting };
+
+        var drive = o.Store.Drive(s.DriveId);
+        if (!byHand)
+        {
+            string wait = drive is null ? "wait_drive" : MoveCore.AutoMayRun(Conditions(s, drive));
+            if (wait.Length > 0) return Waits(wait);
+        }
+        if (drive is null) return Waits("wait_drive");
+        var (pct0, charging0) = o.Drives.Power.Read();
+        if (MoveCore.ShouldPause(pct0, charging0)) return Waits("wait_charger");
+
+        using var held = o.Store.TryLock(MoveStore.BackupLock, tries: 1);
+        if (held is null) return new BackupResult { Wait = s.Wait, Safe = s.Safe, Waiting = s.Waiting };      // another backup is at work
+        if (o.Store.IsLocked(MoveStore.MoveLock)) return Waits("busy");
+
+        // Files that only wait for a cloud's sync app: ask again for them to be online-only.
+        try { CloudRelease.Sweep(o.Store, o.Drives.Cloud, o.Time); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+        string device = o.Drives.DeviceName;
+        int copied = 0, failed = 0, waiting = 0, safe = s.Safe;
+        long bytes = 0;
+        string why = "";
+        bool reached = false, done = false;
+        RoomResult? room = null;
+        try
+        {
+            // 2. Connect; the marker id must be driveId. Never ask for a password from the background.
+            var res = await o.Drives.OpenKnownAsync(drive, ct).ConfigureAwait(false);
+            if (res.Connection is not { } conn)
+            {
+                why = res.Problem is DriveProblem.NeedsSignIn or DriveProblem.WrongPassword ? "sign_in" : "wait_drive";
+                return Finish();
+            }
+            reached = true;
+            DriveIndex index;
+            IReadOnlyList<string> pick;
+            Dictionary<string, BackupFile> byId;
+            MoveJob? old = o.Store.Job(MoveStore.BackupJobId);
+            await using (conn.Target.ConfigureAwait(false))
+            {
+                // 3. The drive's index; the folders; backup_pick gives the files, newest first.
+                index = await DriveFiles.ReadIndexAsync(conn.Target, device, ct).ConfigureAwait(false);
+                var files = Walk(s.Folders, Skips(drive));
+                byId = files.ToDictionary(f => f.Id, StringComparer.Ordinal);
+                pick = MoveCore.BackupPick(files, index.Files.Select(e => ((string?)e.Source, e.Size, e.Mtime)), o.Time.GetUtcNow().ToUnixTimeMilliseconds(), s.Kinds);
+                waiting = pick.Count;
+                safe = index.Files.Count;
+                if (old is not null) await DropStaleAsync(conn.Target, old, drive, device, pick, byId, ct).ConfigureAwait(false);
+            }
+            progress?.Report(new BackupProgress(0, pick.Count));
+
+            // 4. Each file through the same journal, chunks and check as a move, but the original stays.
+            bool stop = false;
+            for (int at = 0; at < pick.Count && !stop; at += o.Batch)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (Yield(byHand, s, drive)) { why = _why; stop = true; break; }
+                var job = Plan(drive, device, pick.Skip(at).Take(o.Batch).Select(id => byId[id]), old, s);
+                int before = copied;
+                var engine = new MoveEngine(new MoveOptions
+                {
+                    Source = conn.Source, Store = o.Store, Power = o.Drives.Power, KeepAwake = byHand ? o.Drives.KeepAwake : NoKeepAwake.Instance,
+                    Time = o.Time, Audit = o.Audit, Index = index, Block = o.Block, Yield = () => Yield(byHand, s, drive),
+                });
+                var report = progress is null ? null : new Relay(snap => progress.Report(new BackupProgress(before + snap.Files.Count(f => f.State == MoveState.Done), pick.Count)));
+                MoveSummary sum;
+                try { sum = await engine.RunAsync(job, new MoveControl(), report, ct).ConfigureAwait(false); }
+                catch (MoveNeedsSignInException) { why = "sign_in"; reached = false; break; }
+                copied += sum.Moved;
+                bytes += sum.BytesMoved;
+                failed += sum.Failed;
+                if (sum.DriveFull) { why = "full"; stop = true; }
+                else if (sum.DriveLost) { why = "wait_drive"; reached = false; stop = true; }
+                else if (sum.Yielded) { why = _why; stop = true; }
+            }
+            waiting = Math.Max(0, pick.Count - copied);
+            safe = index.Files.Count;
+            done = !stop && why.Length == 0;
+
+            // 6. Then Make room by itself, when it is on.
+            if (done && s.Room is "age" or "tight" or "moved" && policy.AllowMakeRoom && !policy.ReportOnly)
+            {
+                var again = await o.Drives.OpenKnownAsync(drive, ct).ConfigureAwait(false);
+                if (again.Connection is { } rc)
+                {
+                    await using (rc.Target.ConfigureAwait(false))
+                    {
+                        bool recycle = !policy.AllowPermanentDelete;
+                        room = await MakeRoom.RunAsync(new RoomOptions
+                        {
+                            Target = rc.Target, Index = index, Drive = drive, Device = device, Rule = s.Room, Store = o.Store,
+                            Folders = s.Folders, Skip = Skips(drive), Facts = o.Facts, Progress = roomProgress,
+                            Remover = o.Drives.Remover(recycle), Recycle = recycle, Space = o.Drives.DeviceSpace(o.Profile), Time = o.Time, Audit = o.Audit,
+                            Yield = () => Yield(byHand, s, drive),
+                        }, ct).ConfigureAwait(false);
+                        if (room.Stopped && _why.Length > 0) why = _why;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException or SecurityException)
+        {
+            // The drive went away between two steps, or would not be read: the next run tries again.
+            if (why.Length == 0) why = "wait_drive";
+            reached = false;
+        }
+        return Finish();
+
+        BackupResult Waits(string code)
+        {
+            o.Store.UpdateBackup(b => b with { Wait = code });
+            return new BackupResult { Ran = true, Wait = code, Safe = s.Safe, Waiting = s.Waiting };
+        }
+
+        // 7. lastTry, lastOk, failures (0 after a run that finished or had nothing to do; +1 when the drive could not
+        //    be reached or a file failed), wait, safe and waiting.
+        BackupResult Finish()
+        {
+            long nowS = o.Time.GetUtcNow().ToUnixTimeSeconds();
+            bool bad = !reached || failed > 0 || why is "full" or "sign_in" or "wait_drive";
+            o.Store.UpdateBackup(b => b with
+            {
+                LastTry = startS, LastOk = done && !bad ? nowS : b.LastOk, Failures = bad ? b.Failures + 1 : done ? 0 : b.Failures,
+                Wait = why, Safe = safe, Waiting = waiting,
+            });
+            if (copied > 0 || failed > 0 || bad)
+                o.Audit?.Invoke(new AuditRecord
+                {
+                    Action = "backup-summary", Bytes = bytes, Mode = "keep", Destination = drive?.Label,
+                    Outcome = why.Length > 0 ? why : failed > 0 ? "some-failed" : "done", Reason = $"{copied} backed up, {failed} failed, {waiting} waiting",
+                });
+            return new BackupResult { Ran = true, Wait = why, Copied = copied, Failed = failed, Waiting = waiting, Safe = safe, Room = room };
+        }
+    }
+
+    /// <summary>What Make room now would free, and how many files: the drive is opened and its index read. Null when the drive is not there.</summary>
+    public async Task<(int Files, long Bytes)?> RoomSizeAsync(CancellationToken ct)
+    {
+        var s = o.Store.Backup();
+        var drive = s.DriveId.Length == 0 ? null : o.Store.Drive(s.DriveId);
+        if (drive is null) return null;
+        try
+        {
+            var res = await o.Drives.OpenKnownAsync(drive, ct).ConfigureAwait(false);
+            if (res.Connection is not { } conn) return null;
+            await using (conn.Target.ConfigureAwait(false))
+            {
+                var index = await DriveFiles.ReadIndexAsync(conn.Target, o.Drives.DeviceName, ct).ConfigureAwait(false);
+                var c = MakeRoom.Candidates(index, s.Folders, Skips(drive), o.Facts);
+                return (c.Count, c.Sum(e => e.Size));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>
+    /// Make room now: every backed-up file that is still here, each removed only after its copy on the drive has been
+    /// read again and found the same. In the background; it stops between files when a move asks for the drive.
+    /// Null when the drive could not be opened, or a backup or a move is at work.
+    /// </summary>
+    public async Task<RoomResult?> MakeRoomNowAsync(IProgress<RoomProgress>? progress, CancellationToken ct)
+    {
+        var policy = o.Drives.Policy;
+        var s = o.Store.Backup();
+        var drive = s.DriveId.Length == 0 ? null : o.Store.Drive(s.DriveId);
+        if (drive is null || !policy.AllowMakeRoom || !policy.AllowMoveToDrive || policy.ReportOnly) return null;
+        using var held = o.Store.TryLock(MoveStore.BackupLock, tries: 1);
+        if (held is null || o.Store.IsLocked(MoveStore.MoveLock)) return null;
+        try
+        {
+            var res = await o.Drives.OpenKnownAsync(drive, ct).ConfigureAwait(false);
+            if (res.Connection is not { } conn) return null;
+            await using (conn.Target.ConfigureAwait(false))
+            {
+                var index = await DriveFiles.ReadIndexAsync(conn.Target, o.Drives.DeviceName, ct).ConfigureAwait(false);
+                bool recycle = !policy.AllowPermanentDelete;
+                return await MakeRoom.RunAsync(new RoomOptions
+                {
+                    Target = conn.Target, Index = index, Drive = drive, Device = o.Drives.DeviceName, Rule = "now", Store = o.Store,
+                    Folders = s.Folders, Skip = Skips(drive), Facts = o.Facts, Progress = progress,
+                    Remover = o.Drives.Remover(recycle), Recycle = recycle, Space = o.Drives.DeviceSpace(o.Profile), Time = o.Time, Audit = o.Audit,
+                    Yield = () => o.Store.IsLocked(MoveStore.MoveLock),
+                }, ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>
+    /// Should the run stop cleanly now? A move by hand takes over (move.lock); the battery is at 10% or less; or, for a
+    /// run nobody asked for, auto_may_run no longer answers "" (asked again at least every 30 s).
+    /// </summary>
+    private bool Yield(bool byHand, BackupSettings s, DriveRecord drive)
+    {
+        if (o.AlsoYield?.Invoke() == true) { _why = ""; return true; }
+        if (o.Store.IsLocked(MoveStore.MoveLock)) { _why = "busy"; return true; }
+        long now = o.Time.GetTimestamp();
+        if (_checked && o.Time.GetElapsedTime(_lastConditions, now).TotalSeconds < 30) return false;
+        _checked = true;
+        _lastConditions = now;
+        var (pct, charging) = o.Drives.Power.Read();
+        if (MoveCore.ShouldPause(pct, charging)) { _why = "wait_charger"; return true; }
+        if (byHand) return false;
+        string wait = MoveCore.AutoMayRun(Conditions(s, drive));
+        if (wait.Length == 0) return false;
+        _why = wait;
+        return true;
+    }
+
+    /// <summary>
+    /// The journal of this batch. A file the last run left unfinished, unchanged since, keeps its place: offset, chunk
+    /// hashes, state, and its remote (an added folder given another target since finishes where it began). Every other
+    /// file goes where <see cref="OwnFolders.Relative"/> puts it.
+    /// </summary>
+    private MoveJob Plan(DriveRecord drive, string device, IEnumerable<BackupFile> files, MoveJob? old, BackupSettings s)
+    {
+        var items = new List<MoveItem>();
+        foreach (var f in files)
+        {
+            var was = Reusable(old, drive, device, f);
+            if (was is not null) { items.Add(was); continue; }
+            string rel = OwnFolders.Relative(f.Source, s, o.Profile);
+            items.Add(new MoveItem { Source = f.Source, Relative = rel, Remote = MoveCore.RemotePath(device, rel), Size = f.Size, Mtime = f.Mtime });
+        }
+        return new MoveJob
+        {
+            Id = MoveStore.BackupJobId, DriveId = drive.Id, DriveLabel = drive.Label, Device = device, Started = DriveFiles.Iso(o.Time.GetUtcNow()),
+            Keep = true, Files = items,
+        };
+    }
+
+    private static MoveItem? Reusable(MoveJob? old, DriveRecord drive, string device, BackupFile f)
+    {
+        if (old is null || !old.Keep || old.DriveId != drive.Id || old.Device != device) return null;
+        var was = old.Files.FirstOrDefault(i => string.Equals(i.Source, f.Source, StringComparison.Ordinal));
+        return was is { IsFinished: false, Linked: false } && was.Size == f.Size && was.Mtime == f.Mtime && was.State != MoveState.Removed ? was : null;
+    }
+
+    /// <summary>Unfinished copies the last run left for files that are no longer picked (changed, gone, or the drive is another one): their part files go.</summary>
+    private static async Task DropStaleAsync(IMoveTarget target, MoveJob old, DriveRecord drive, string device, IReadOnlyList<string> pick,
+        Dictionary<string, BackupFile> byId, CancellationToken ct)
+    {
+        if (!old.Keep || old.DriveId != drive.Id) return;
+        var picked = new HashSet<string>(pick, StringComparer.Ordinal);
+        foreach (var i in old.Files)
+        {
+            if (i.IsFinished || i.State >= MoveState.Safe || (i.Offset == 0 && !i.Linked)) continue;
+            if (picked.Contains(i.Source) && byId.TryGetValue(i.Source, out var f) && Reusable(old, drive, device, f) is not null) continue;
+            try { await target.DeleteAsync(MoveEngine.PartOf(i), ct).ConfigureAwait(false); }
+            catch (IOException) { }
+        }
+    }
+
+    /// <summary>The destination itself is never copied: the drive's ARK Cleanup folder, and for a cloud folder the whole of it (what is in a cloud folder is in that cloud already).</summary>
+    private List<string> Skips(DriveRecord drive)
+    {
+        var skip = new List<string>(o.Drives.Policy.ExcludedPaths);
+        if (drive.Path is null) return skip;
+        if (drive.Kind == DriveKind.Cloud) skip.Add(CloudTarget.FolderOf(drive.Path, o.Drives.Cloud.Find())?.Path ?? drive.Path);
+        else if (drive.Kind == DriveKind.Folder) skip.Add(Path.Combine(drive.Path, MoveCore.Root));
+        return skip;
+    }
+
+    /// <summary>The chosen folders that lie inside the destination cloud folder, and so are not copied (the screen says so).</summary>
+    public static IReadOnlyList<string> InsideCloud(BackupSettings s, DriveRecord? drive, ICloudFiles cloud)
+    {
+        if (drive is not { Kind: DriveKind.Cloud, Path: not null }) return [];
+        string root = CloudTarget.FolderOf(drive.Path, cloud.Find())?.Path ?? drive.Path;
+        return s.Folders.Where(f => SafeInside(f, root)).ToList();
+    }
+
+    private static bool SafeInside(string path, string folder)
+    {
+        try { return CloudTarget.IsInside(path, folder); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { return false; }
+    }
+
+    /// <summary>
+    /// Is this a file the backup itself would copy today (kinds aside)? Inside a chosen folder, with nothing hidden
+    /// and no link on the way down from it, not online-only, and not on the drive. Make room removes nothing else,
+    /// whatever the drive's index says.
+    /// </summary>
+    public static bool WouldBackUp(string path, IEnumerable<string> folders, IReadOnlyList<string> skip, IFileFacts facts)
+    {
+        try
+        {
+            if (!Path.IsPathFullyQualified(path)) return false;
+            string full = Path.GetFullPath(path);
+            if (!string.Equals(full, path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar), StringComparison.Ordinal)) return false;
+            if (skip.Any(x => SafeInside(full, x))) return false;
+            foreach (string folder in folders)
+            {
+                if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder)) continue;
+                string top = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+                if (!full.StartsWith(top + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                var parts = full[(top.Length + 1)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+                string at = top;
+                bool ok = parts.Length > 0;
+                for (int i = 0; i < parts.Length && ok; i++)
+                {
+                    at = Path.Combine(at, parts[i]);
+                    bool last = i == parts.Length - 1;
+                    FileSystemInfo info = last ? new FileInfo(at) : new DirectoryInfo(at);
+                    if (!info.Exists) { ok = false; break; }
+                    var a = info.Attributes;
+                    if ((a & (FileAttributes.Hidden | FileAttributes.System)) != 0 || parts[i].StartsWith('.')) ok = false;
+                    else if ((a & FileAttributes.ReparsePoint) != 0 && facts.GetLinkKind(at, a) is LinkKind.Link or LinkKind.Unknown) ok = false;
+                    else if (last && ((a & FileAttributes.Directory) != 0 || facts.IsCloudPlaceholder(a))) ok = false;
+                }
+                if (ok) return true;
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or SecurityException) { return false; }
+    }
+
+    /// <summary>
+    /// Every file in the folders. Never followed or copied (SPEC.md): hidden and system files and folders (and names
+    /// starting with a dot), links, files a cloud has made online-only, and the destination itself.
+    /// </summary>
+    internal List<BackupFile> Walk(IEnumerable<string> folders, IReadOnlyList<string> skip)
+    {
+        var list = new List<BackupFile>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false, ReturnSpecialDirectories = false };
+        var stack = new Stack<string>();
+        foreach (string f in folders.Reverse())
+            if (!string.IsNullOrWhiteSpace(f) && Path.IsPathFullyQualified(f)) stack.Push(f);
+        while (stack.Count > 0)
+        {
+            string dir = stack.Pop();
+            if (!seen.Add(Path.TrimEndingDirectorySeparator(dir)) || skip.Any(x => SafeInside(dir, x))) continue;
+            IEnumerable<FileSystemInfo> entries;
+            try { entries = new DirectoryInfo(dir).EnumerateFileSystemInfos("*", options).ToList(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException) { continue; }
+            foreach (var e in entries)
+            {
+                FileAttributes a;
+                try { a = e.Attributes; } catch (IOException) { continue; }
+                if ((a & (FileAttributes.Hidden | FileAttributes.System)) != 0 || e.Name.StartsWith('.')) continue;
+                if ((a & FileAttributes.ReparsePoint) != 0 && o.Facts.GetLinkKind(e.FullName, a) is LinkKind.Link or LinkKind.Unknown) continue;
+                if (e is DirectoryInfo) { stack.Push(e.FullName); continue; }
+                if (o.Facts.IsCloudPlaceholder(a) || e is not FileInfo fi) continue;
+                try { list.Add(new BackupFile(fi.FullName, fi.FullName, fi.Name, fi.Length, DriveFiles.Ms(fi.LastWriteTimeUtc))); }
+                catch (IOException) { }
+            }
+        }
+        return list;
+    }
+
+    private sealed class Relay(Action<MoveSnapshot> on) : IProgress<MoveSnapshot>
+    {
+        public void Report(MoveSnapshot value) => on(value);
+    }
+}
+
+/// <summary>What Make room needs.</summary>
+public sealed class RoomOptions
+{
+    public required IMoveTarget Target { get; init; }
+    /// <summary>This device's index on the drive; changed here and written back.</summary>
+    public required DriveIndex Index { get; init; }
+    public required DriveRecord Drive { get; init; }
+    public required string Device { get; init; }
+    /// <summary>"age", "tight", "moved", or "now" (Make room now: everything backed up that is still here).</summary>
+    public required string Rule { get; init; }
+    public required MoveStore Store { get; init; }
+    public required ILocalRemover Remover { get; init; }
+    /// <summary>Organisation policy: the originals go to the Recycle Bin, so no room is made until it is emptied.</summary>
+    public bool Recycle { get; init; }
+    /// <summary>Free and total bytes of this PC's own drive.</summary>
+    public (long Free, long Total) Space { get; init; } = (-1, -1);
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+    public Action<AuditRecord>? Audit { get; init; }
+    /// <summary>Asked between files: a move asks for the drive, or (an automatic run) auto_may_run no longer answers "".</summary>
+    public Func<bool>? Yield { get; init; }
+    /// <summary>The folders chosen for the backup: nothing outside them is ever removed, whatever the index names.</summary>
+    public required IReadOnlyList<string> Folders { get; init; }
+    /// <summary>Places the backup never copies from (the drive itself, folders policy excludes).</summary>
+    public IReadOnlyList<string> Skip { get; init; } = [];
+    public IFileFacts Facts { get; init; } = new PortableFileFacts();
+    /// <summary>"Making room: {done} of {n}".</summary>
+    public IProgress<RoomProgress>? Progress { get; init; }
+}
+
+public sealed record RoomProgress(int Done, int Total);
+
+/// <summary>
+/// How Make room ended. <see cref="Dropped"/>: entries whose copy on the drive was gone or not the same (their
+/// originals stayed). <see cref="Stopped"/>: it gave way before the end; doing it again simply continues.
+/// </summary>
+public sealed record RoomResult(int Removed, long Bytes, int Dropped, int Stayed, bool Recycled, bool Stopped = false);
+
+/// <summary>
+/// Make room by itself, and Make room now (move-spec/SPEC.md): removes originals that are safely backed up.
+/// The index is a file on the drive and does not decide what is removed: a candidate is an entry marked "kept", with a
+/// sound "remote", whose original is still here with the recorded size and date AND is a file the backup itself would
+/// copy today (<see cref="BackupRunner.WouldBackUp"/>). <see cref="MoveCore.FreeUpPick"/> picks from those.
+/// Just before each removal the copy is proved equal to the original, now, with nothing recorded trusted: the SHA-256
+/// of the original read now against the SHA-256 of the copy read back whole from the drive (the lengths must match).
+/// In a cloud folder a copy the sync app has already made online-only is accepted on its size and the sync app's
+/// answer (reading it would download it again). Not equal, or gone: the original stays and the entry leaves the
+/// index, so the next backup copies the file again.
+/// </summary>
+public static class MakeRoom
+{
+    /// <summary>The index entries whose original may be removed (see the class remarks).</summary>
+    public static List<DriveIndexEntry> Candidates(DriveIndex index, IReadOnlyList<string> folders, IReadOnlyList<string> skip, IFileFacts facts)
+    {
+        // One entry per original: of a file that was backed up twice, only the version that is here now can match.
+        var bySource = new Dictionary<string, DriveIndexEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in index.Files)
+        {
+            if (e.Kept != true || !SoundRemote(e.Remote) || !SameAsRecorded(e) || !BackupRunner.WouldBackUp(e.Source, folders, skip, facts)) continue;
+            bySource[e.Source] = e;
+        }
+        return [.. bySource.Values];
+    }
+
+    /// <summary>A "remote" that names a file inside its device folder: no way up or out of it.</summary>
+    public static bool SoundRemote(string? r) =>
+        !string.IsNullOrEmpty(r) && !r.Contains('\\') && !r.Contains('\0') && r.Split('/').All(p => p is not ("" or "." or ".."));
+
+    private static bool SameAsRecorded(DriveIndexEntry e)
+    {
+        try
+        {
+            if (e.Source.Length == 0 || !Path.IsPathFullyQualified(e.Source)) return false;
+            var fi = new FileInfo(e.Source);
+            return fi.Exists && fi.Length == e.Size && DriveFiles.Ms(fi.LastWriteTimeUtc) == e.Mtime;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or SecurityException) { return false; }
+    }
+
+    private static long SafeMs(DriveIndexEntry e, long nowMs) =>
+        DateTimeOffset.TryParse(e.Moved, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t)
+            ? t.ToUnixTimeMilliseconds() : nowMs;       // no readable date: as if checked just now, so it is not picked yet
+
+    /// <summary>
+    /// Is the copy on the drive, right now, the same file as the original? Both are read and compared; nothing recorded
+    /// is trusted. The read of the copy stops as soon as it runs longer than the original.
+    /// </summary>
+    private static async Task<bool> SameCopyAsync(RoomOptions o, string onDrive, DriveIndexEntry e, CancellationToken ct)
+    {
+        if (await o.Target.SizeAsync(onDrive, ct).ConfigureAwait(false) != e.Size) return false;
+        if (o.Target is ILinkTarget cloud)
+        {
+            // Already online-only: the sync app only does that to a file it has uploaded. Reading it would download it again.
+            if (cloud.Cloud.IsOnlineOnly(cloud.LocalPath(onDrive)) == true) return true;
+        }
+        string mine;
+        long length = 0;
+        using (var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        {
+            var buf = new byte[1 << 20];
+            var local = new FileStream(e.Source, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+            await using (local.ConfigureAwait(false))
+            {
+                int n;
+                while ((n = await local.ReadAsync(buf, ct).ConfigureAwait(false)) > 0) { h.AppendData(buf, 0, n); length += n; }
+            }
+            if (length != e.Size) return false;
+            mine = Convert.ToHexStringLower(h.GetHashAndReset());
+            long got = 0;
+            var copy = await o.Target.OpenReadAsync(onDrive, 0, ct).ConfigureAwait(false);
+            await using (copy.ConfigureAwait(false))
+            {
+                int n;
+                while ((n = await copy.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                {
+                    got += n;
+                    if (got > e.Size) return false;
+                    h.AppendData(buf, 0, n);
+                }
+            }
+            return got == e.Size && string.Equals(Convert.ToHexStringLower(h.GetHashAndReset()), mine, StringComparison.Ordinal);
+        }
+    }
+
+    public static async Task<RoomResult> RunAsync(RoomOptions o, CancellationToken ct)
+    {
+        long nowMs = o.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        var byRemote = new Dictionary<string, DriveIndexEntry>(StringComparer.Ordinal);
+        foreach (var e in Candidates(o.Index, o.Folders, o.Skip, o.Facts)) byRemote[e.Remote] = e;
+        var entries = byRemote.Values.Select(e => new RoomEntry(e.Remote, e.Size, SafeMs(e, nowMs))).ToList();
+        IReadOnlyList<string> pick = o.Rule == "now"
+            ? entries.OrderBy(e => e.Safe).ThenBy(e => e.Id, StringComparer.Ordinal).Select(e => e.Id).ToList()
+            : MoveCore.FreeUpPick(entries, o.Rule, nowMs, o.Space.Free, o.Space.Total);
+
+        string folder = MoveCore.Root + "/" + MoveCore.DeviceFolder(o.Device) + "/";
+        string run = "room-" + o.Time.GetUtcNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        int removed = 0, dropped = 0, stayed = 0, sinceWrite = 0, done = 0;
+        long bytes = 0;
+        bool dirty = false, stopped = false;
+        try
+        {
+            foreach (string remote in pick)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (o.Yield?.Invoke() == true) { stopped = true; break; }
+                o.Progress?.Report(new RoomProgress(done, pick.Count));
+                done++;
+                var e = byRemote[remote];
+                if (!SameAsRecorded(e) || !BackupRunner.WouldBackUp(e.Source, o.Folders, o.Skip, o.Facts)) { stayed++; continue; }   // changed since it was picked: it stays
+                string onDrive = folder + e.Remote;
+
+                // Just before removing: the copy is proved equal to the original, now.
+                bool same;
+                try { same = await SameCopyAsync(o, onDrive, e, ct).ConfigureAwait(false); }
+                catch (FileNotFoundException) { same = false; }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException) { stayed++; continue; }   // the original cannot be read: it stays, and so does its entry
+                if (!same)
+                {
+                    // Not equal, or gone: the original stays, and without its entry the next run copies it again.
+                    o.Index.Files.Remove(e);
+                    dirty = true;
+                    dropped++;
+                    o.Audit?.Invoke(new AuditRecord
+                    {
+                        Action = "make-room", Path = e.Source, Bytes = e.Size, Outcome = "skipped", Reason = "the copy on the drive is gone or not the same",
+                        Destination = o.Drive.Label + ": " + onDrive,
+                    });
+                    continue;
+                }
+                // The original's size and date once more, after the comparison and immediately before the removal.
+                if (!SameAsRecorded(e)) { stayed++; continue; }
+                string? reason = o.Remover.Remove(e.Source);
+                if (reason is not null)
+                {
+                    stayed++;
+                    o.Audit?.Invoke(new AuditRecord { Action = "make-room", Path = e.Source, Bytes = e.Size, Outcome = "skipped", Reason = reason, Destination = o.Drive.Label + ": " + onDrive });
+                    continue;
+                }
+                // As steps 5 and 6 of a move: "kept" is dropped, and the file joins the Moved list, where Bring back works on it.
+                int at = o.Index.Files.IndexOf(e);
+                if (at >= 0) o.Index.Files[at] = e with { Kept = null };
+                dirty = true;
+                removed++;
+                bytes += e.Size;
+                o.Store.AddMoved(new MovedRecord
+                {
+                    Id = run + "/" + removed, Name = Path.GetFileName(e.Source), Source = e.Source, Remote = onDrive, DriveId = o.Drive.Id, DriveLabel = o.Drive.Label,
+                    Size = e.Size, Mtime = e.Mtime, Sha256 = e.Sha256, Moved = DriveFiles.Iso(o.Time.GetUtcNow()),
+                });
+                o.Audit?.Invoke(new AuditRecord
+                {
+                    Action = "make-room", Path = e.Source, Bytes = e.Size, Mode = o.Recycle ? "recycle" : "permanent", Outcome = "done",
+                    Destination = o.Drive.Label + ": " + onDrive,
+                });
+                // The index may wait: a stale "kept" is harmless, since the original is no longer here to be picked.
+                if (++sinceWrite >= 20)
+                {
+                    await DriveFiles.WriteIndexAsync(o.Target, o.Index with { Device = o.Device }, ct).ConfigureAwait(false);
+                    sinceWrite = 0;
+                    dirty = false;
+                }
+            }
+            if (!stopped) o.Progress?.Report(new RoomProgress(done, pick.Count));
+        }
+        finally
+        {
+            if (dirty)
+            {
+                try { await DriveFiles.WriteIndexAsync(o.Target, o.Index with { Device = o.Device }, CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException) { }
+            }
+            if (removed > 0 || dropped > 0)
+                o.Audit?.Invoke(new AuditRecord
+                {
+                    Action = "make-room-summary", Bytes = o.Recycle ? 0 : bytes, Mode = o.Recycle ? "recycle" : "permanent", Outcome = stopped ? "stopped" : "done", Destination = o.Drive.Label,
+                    Reason = $"{removed} removed ({o.Rule}), {dropped} copies gone or not the same, {stayed} stayed",
+                });
+        }
+        return new RoomResult(removed, bytes, dropped, stayed, o.Recycle, stopped);
+    }
+}

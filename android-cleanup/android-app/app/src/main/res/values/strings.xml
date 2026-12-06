@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ARK Cleanup</string>
+    <string name="shortcut_scan_short">Check</string>
+    <string name="shortcut_scan_long">Check my phone</string>
+    <string name="shortcut_manage_short">Files</string>
+    <string name="shortcut_manage_long">Manage files</string>
+    <string name="shortcut_care_short">Care</string>
+    <string name="shortcut_care_long">Care tools</string>
+</resources>

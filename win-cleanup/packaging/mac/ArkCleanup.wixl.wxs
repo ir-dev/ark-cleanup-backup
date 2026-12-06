@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The MSI built on macOS/Linux by msitools' wixl (packaging/mac/build.sh). WiX 3 schema, because that is what wixl reads.
+  It mirrors packaging/msi/Package.wxs (the WiX 5 build on Windows): same UpgradeCode, per-machine, Start menu
+  shortcut, Application event-log source. Files come from wixl-heat (component group CG.Files).
+  Variables: ProductVersion, Win64 (yes), SourceDir (publish folder), BrandDir; the architecture comes from wixl -a.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="ARK Cleanup" Manufacturer="Immanuel R" Version="$(var.ProductVersion)" Language="1033"
+           UpgradeCode="37F0BB18-A5CA-48C6-BBD0-7474251A3BDE">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Manufacturer="Immanuel R" Description="ARK Cleanup: finds what fills a Windows PC and removes what you pick." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of ARK Cleanup is already installed." AllowSameVersionUpgrades="yes" />
+    <Media Id="1" Cabinet="ark-cleanup.cab" EmbedCab="yes" />
+
+    <Icon Id="ArkCleanupIcon" SourceFile="$(var.BrandDir)/ark-cleanup.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ArkCleanupIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://immanuel.co" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="ARK Cleanup" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="6A4F2B1C-0D7E-4C5B-9A1F-3E2D8C7B6A50" Win64="yes">
+        <Shortcut Id="ArkCleanupShortcut" Name="ARK Cleanup" Description="Find what fills this PC and free up space safely"
+                  Target="[INSTALLFOLDER]ArkCleanup.exe" WorkingDirectory="INSTALLFOLDER" Icon="ArkCleanupIcon" />
+        <RegistryValue Root="HKLM" Key="Software\Ark\Cleanup" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="EventLogSource" Guid="2B9C5E7A-4F1D-4A86-B3C2-7D6E5F4A3B21" Win64="yes">
+        <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\ARK Cleanup">
+          <RegistryValue Name="EventMessageFile" Type="expandable" Value="%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll" KeyPath="yes" />
+          <RegistryValue Name="TypesSupported" Type="integer" Value="7" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main" Title="ARK Cleanup" Level="1" Absent="disallow">
+      <ComponentGroupRef Id="CG.Files" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="EventLogSource" />
+    </Feature>
+  </Product>
+</Wix>

@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Group Policy / Intune (ADMX ingestion) template for ARK Cleanup for Windows.
+  Copy ArkCleanup.admx to %SystemRoot%\PolicyDefinitions (or the domain's Central Store) and en-US\ArkCleanup.adml beside
+  it, in en-US. Every policy writes to Software\Policies\Ark\Cleanup under HKLM (Computer) or HKCU (User);
+  Computer wins over User, value by value. Value names equal the properties of ArkCleanup.Core/Policy/ArkCleanupPolicy.cs
+  (a test keeps them in step).
+-->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="arkcleanup" namespace="Ark.Policies.Cleanup" />
+    <using prefix="windows" namespace="Microsoft.Policies.Windows" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_ArkCleanup1" displayName="$(string.SUPPORTED_ArkCleanup1)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="ArkCleanup" displayName="$(string.Cat_ArkCleanup)" />
+    <category name="ArkCleanup_Thresholds" displayName="$(string.Cat_Thresholds)">
+      <parentCategory ref="ArkCleanup" />
+    </category>
+  </categories>
+  <policies>
+    <policy name="ReportOnly" class="Both" displayName="$(string.ReportOnly)" explainText="$(string.ReportOnly_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="ReportOnly">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="MaxTier" class="Both" displayName="$(string.MaxTier)" explainText="$(string.MaxTier_Help)"
+            key="Software\Policies\Ark\Cleanup" presentation="$(presentation.MaxTier)">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <elements>
+        <enum id="MaxTierValue" valueName="MaxTier" required="true">
+          <item displayName="$(string.Tier1)"><value><decimal value="1" /></value></item>
+          <item displayName="$(string.Tier2)"><value><decimal value="2" /></value></item>
+          <item displayName="$(string.Tier3)"><value><decimal value="3" /></value></item>
+        </enum>
+      </elements>
+    </policy>
+
+    <policy name="AllowSystemCleanup" class="Both" displayName="$(string.AllowSystemCleanup)" explainText="$(string.AllowSystemCleanup_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowSystemCleanup">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AllowPermanentDelete" class="Both" displayName="$(string.AllowPermanentDelete)" explainText="$(string.AllowPermanentDelete_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowPermanentDelete">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AllowUninstall" class="Both" displayName="$(string.AllowUninstall)" explainText="$(string.AllowUninstall_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowUninstall">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AllowProfileCleanup" class="Machine" displayName="$(string.AllowProfileCleanup)" explainText="$(string.AllowProfileCleanup_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowProfileCleanup" presentation="$(presentation.AllowProfileCleanup)">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+      <elements>
+        <decimal id="ProfileMaxAgeDaysValue" valueName="ProfileMaxAgeDays" minValue="30" maxValue="3650" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="DisabledRules" class="Both" displayName="$(string.DisabledRules)" explainText="$(string.DisabledRules_Help)"
+            key="Software\Policies\Ark\Cleanup" presentation="$(presentation.DisabledRules)">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <elements>
+        <list id="DisabledRulesList" key="Software\Policies\Ark\Cleanup\DisabledRules" valuePrefix="" />
+      </elements>
+    </policy>
+
+    <policy name="ExcludedPaths" class="Both" displayName="$(string.ExcludedPaths)" explainText="$(string.ExcludedPaths_Help)"
+            key="Software\Policies\Ark\Cleanup" presentation="$(presentation.ExcludedPaths)">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <elements>
+        <list id="ExcludedPathsList" key="Software\Policies\Ark\Cleanup\ExcludedPaths" valuePrefix="" expandable="true" />
+      </elements>
+    </policy>
+
+    <policy name="AllowMoveToDrive" class="Both" displayName="$(string.AllowMoveToDrive)" explainText="$(string.AllowMoveToDrive_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowMoveToDrive">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AllowFtp" class="Both" displayName="$(string.AllowFtp)" explainText="$(string.AllowFtp_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowFtp">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="RequireFtps" class="Both" displayName="$(string.RequireFtps)" explainText="$(string.RequireFtps_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="RequireFtps">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AllowedDestinations" class="Both" displayName="$(string.AllowedDestinations)" explainText="$(string.AllowedDestinations_Help)"
+            key="Software\Policies\Ark\Cleanup" presentation="$(presentation.AllowedDestinations)">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <elements>
+        <list id="AllowedDestinationsList" key="Software\Policies\Ark\Cleanup\AllowedDestinations" valuePrefix="" />
+      </elements>
+    </policy>
+
+    <policy name="AllowCloudFolders" class="Both" displayName="$(string.AllowCloudFolders)" explainText="$(string.AllowCloudFolders_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowCloudFolders">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AllowServersBeyondHome" class="Both" displayName="$(string.AllowServersBeyondHome)" explainText="$(string.AllowServersBeyondHome_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowServersBeyondHome">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AllowBackup" class="Both" displayName="$(string.AllowBackup)" explainText="$(string.AllowBackup_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowBackup">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AllowMakeRoom" class="Both" displayName="$(string.AllowMakeRoom)" explainText="$(string.AllowMakeRoom_Help)"
+            key="Software\Policies\Ark\Cleanup" valueName="AllowMakeRoom">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="AuditLogPath" class="Machine" displayName="$(string.AuditLogPath)" explainText="$(string.AuditLogPath_Help)"
+            key="Software\Policies\Ark\Cleanup" presentation="$(presentation.AuditLogPath)">
+      <parentCategory ref="ArkCleanup" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <elements>
+        <text id="AuditLogPathValue" valueName="AuditLogPath" expandable="true" required="true" maxLength="260" />
+      </elements>
+    </policy>
+
+    <policy name="TempMinAgeDays" class="Both" displayName="$(string.TempMinAgeDays)" explainText="$(string.TempMinAgeDays_Help)"
+            key="Software\Policies\Ark\Cleanup" presentation="$(presentation.TempMinAgeDays)">
+      <parentCategory ref="ArkCleanup_Thresholds" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <elements>
+        <decimal id="TempMinAgeDaysValue" valueName="TempMinAgeDays" minValue="0" maxValue="365" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="LargeFileMB" class="Both" displayName="$(string.LargeFileMB)" explainText="$(string.LargeFileMB_Help)"
+            key="Software\Policies\Ark\Cleanup" presentation="$(presentation.LargeFileMB)">
+      <parentCategory ref="ArkCleanup_Thresholds" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <elements>
+        <decimal id="LargeFileMBValue" valueName="LargeFileMB" minValue="50" maxValue="1000000" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="StaleDays" class="Both" displayName="$(string.StaleDays)" explainText="$(string.StaleDays_Help)"
+            key="Software\Policies\Ark\Cleanup" presentation="$(presentation.StaleDays)">
+      <parentCategory ref="ArkCleanup_Thresholds" />
+      <supportedOn ref="SUPPORTED_ArkCleanup1" />
+      <elements>
+        <decimal id="StaleDaysValue" valueName="StaleDays" minValue="7" maxValue="3650" required="true" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

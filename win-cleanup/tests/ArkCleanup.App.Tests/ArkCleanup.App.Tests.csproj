@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Drives the real screens headless (Avalonia.Headless + Skia, so frames are really rendered) against the sample PC.
+    ARK_CLEANUP_SHOTS=DIR saves a PNG of every screen, light and dark, and the Microsoft Store screenshots.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>ArkCleanup.App.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);CA1707;CA1849;CA2201;CA1861;xUnit1051;CA1001;CS0618</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Avalonia.Headless.XUnit 12.1 is built against xunit.v3 3.2; 4.x changed a method it calls. Raise together. -->
+    <PackageReference Include="xunit.v3" VersionOverride="3.2.2" />
+    <PackageReference Include="Avalonia.Headless.XUnit" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ArkCleanup.App\ArkCleanup.App.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

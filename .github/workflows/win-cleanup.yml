@@ -1,0 +1,104 @@
+# ARK Cleanup for Windows (win-cleanup/): build, test, package AND install on real Windows; package on macOS too.
+# Runs only when win-cleanup/ (or this file) changes. Artifacts are unsigned or signed with a throwaway certificate made
+# inside the job; release builds use your own certificate (see win-cleanup/RELEASE.md).
+name: win-cleanup
+
+on:
+  push:
+    paths: ['win-cleanup/**', '.github/workflows/win-cleanup.yml']
+  pull_request:
+    paths: ['win-cleanup/**', '.github/workflows/win-cleanup.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: win-cleanup
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: win-cleanup/global.json
+
+      # Includes the Windows-only tests (junctions, hard links, Recycle Bin, registry policy, installed apps, the inspector).
+      - name: Test
+        run: |
+          dotnet test --project tests/ArkCleanup.Core.Tests/ArkCleanup.Core.Tests.csproj -c Release
+          $env:ARK_CLEANUP_SHOTS = "$PWD/out/screens"
+          dotnet test --project tests/ArkCleanup.App.Tests/ArkCleanup.App.Tests.csproj -c Release
+
+      # A throwaway code-signing certificate whose subject matches the organisation MSIX publisher (identity.json).
+      - name: Test signing certificate
+        id: cert
+        run: |
+          $publisher = (Get-Content packaging/msix/identity.json -Raw | ConvertFrom-Json).enterprise.publisher
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $publisher -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\ark-cleanup-test.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\ark-cleanup-test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
+
+      - name: Package (portable, MSI, Store + organisation MSIX)
+        run: ./packaging/build.ps1 -SkipTests -AllowPlaceholderIdentity -CertificateThumbprint ${{ steps.cert.outputs.thumbprint }} -TimestampUrl http://timestamp.digicert.com
+
+      - name: Install the MSI, use it, uninstall it
+        run: |
+          $msi = Get-ChildItem dist -Recurse -Filter 'ARK-Cleanup-*-x64.msi' | Select-Object -First 1
+          $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$($msi.FullName)`"", '/qn', '/l*v', "$env:RUNNER_TEMP\install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 60; throw "msiexec /i failed: $($p.ExitCode)" }
+          $cli = Join-Path $env:ProgramFiles 'ARK Cleanup\ark-cleanup-cli.exe'
+          & $cli version; if ($LASTEXITCODE) { throw 'installed ark-cleanup-cli failed' }
+          & $cli scan --no-system --json "$env:RUNNER_TEMP\scan.json" --top 15; if ($LASTEXITCODE) { throw 'scan failed' }
+          & $cli clean --tier 1 --dry-run; if ($LASTEXITCODE) { throw 'dry run failed' }
+          if (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\ARK Cleanup')) { throw 'event-log source not registered' }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\ARK Cleanup.lnk")) { throw 'Start menu shortcut missing' }
+          $p = Start-Process msiexec.exe -ArgumentList '/x', "`"$($msi.FullName)`"", '/qn' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /x failed: $($p.ExitCode)" }
+          if (Test-Path $cli) { throw 'uninstall left ark-cleanup-cli.exe behind' }
+
+      - name: Install the organisation MSIX, use it, remove it
+        run: |
+          $bundle = Get-ChildItem dist -Recurse -Filter 'ARK-Cleanup-*.msixbundle' | Select-Object -First 1
+          Add-AppxPackage -Path $bundle.FullName
+          $pkg = Get-AppxPackage -Name (Get-Content packaging/msix/identity.json -Raw | ConvertFrom-Json).enterprise.name
+          if (-not $pkg) { throw 'MSIX not installed' }
+          & "$env:LOCALAPPDATA\Microsoft\WindowsApps\ark-cleanup-cli.exe" version; if ($LASTEXITCODE) { throw 'app execution alias failed' }
+          Remove-AppxPackage -Package $pkg.PackageFullName
+
+      - name: Smoke-test the published app
+        run: ./out/publish/x64/ark-cleanup-cli.exe policy
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ark-cleanup-windows
+          path: |
+            win-cleanup/dist/**
+            win-cleanup/out/screens/**
+          retention-days: 14
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: win-cleanup
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: win-cleanup/global.json
+      - run: brew install msitools osslsigncode
+      - name: Build and verify every deliverable without Windows
+        run: ARK_CLEANUP_ALLOW_PLACEHOLDER=1 packaging/mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ark-cleanup-built-on-macos
+          path: win-cleanup/dist/**
+          retention-days: 14

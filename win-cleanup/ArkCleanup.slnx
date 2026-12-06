@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ArkCleanup.App/ArkCleanup.App.csproj" />
+    <Project Path="src/ArkCleanup.Cli/ArkCleanup.Cli.csproj" />
+    <Project Path="src/ArkCleanup.Core/ArkCleanup.Core.csproj" />
+    <Project Path="src/ArkCleanup.Windows/ArkCleanup.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ArkCleanup.App.Tests/ArkCleanup.App.Tests.csproj" />
+    <Project Path="tests/ArkCleanup.Core.Tests/ArkCleanup.Core.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/MsixPack/MsixPack.csproj" />
+  </Folder>
+</Solution>

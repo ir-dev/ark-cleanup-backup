@@ -1,0 +1,37 @@
+<Project>
+  <!--
+    The ONE place the version lives. Everything else reads it:
+      * assemblies (AssemblyVersion / FileVersion / InformationalVersion), `ark-cleanup-cli version`, the About page
+      * packaging/build.ps1 derives the MSIX version (Major.Minor.Patch.0) and passes it to the MSI build
+    tests/ArkCleanup.Core.Tests/PackagingTests.cs fails if any manifest or script hard-codes another version.
+  -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Product>ARK Cleanup</Product>
+    <Company>Immanuel R</Company>
+    <Copyright>© 2026 Immanuel R</Copyright>
+    <Description>ARK Cleanup for Windows: finds what fills a Windows PC, explains why each item can go, and removes what you pick.</Description>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Lets the Windows-only bits build (and the tests run) on macOS and Linux too. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Analyzer rules that fight the plain-language, single-file style of this codebase. -->
+    <NoWarn>$(NoWarn);CA1303;CA1031;CA1848;CA2007;CA1305;CA1307;CA1309;CA1310;CA1311;CA1304;CA1862;CA1716;CA1720;CA1724;CA1002;CA1819;CA1056;CA1054;CA1055;CA1812;CA1852;CA5394;CA1515;CA1822;CA1859;CA1865;CA1866;CA1867;CA2263;CA1869;CA1001;CA2000;CA1063;CA1816;CA1825;CA1847;CA1806;CA1508</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+</Project>

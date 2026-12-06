@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What "Open" and "Share" may hand to another app. Each hand-over grants read access to one file only. -->
+<paths>
+    <external-path name="shared" path="." />
+    <root-path name="cards" path="/storage/" />
+    <files-path name="sample" path="sample/" />
+    <cache-path name="export" path="export/" />
+</paths>

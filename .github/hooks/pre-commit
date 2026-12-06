@@ -1,0 +1,11 @@
+#!/bin/sh
+# Refuses a commit that would put a secret or a personal detail into this public repository.
+# Enable once per clone:   git config core.hooksPath .github/hooks
+# Rules: .gitleaks.toml (gitleaks' own rules plus credential notes, home-folder and company-cloud paths, e-mails).
+# A finding means: take the value out (and rotate it if it was a credential). Do not allowlist real values.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed (brew install gitleaks), so this commit cannot be checked. Refusing." >&2
+  exit 1
+fi
+root=$(git rev-parse --show-toplevel) || exit 1
+exec gitleaks git "$root" --pre-commit --staged --config "$root/.gitleaks.toml" --redact --no-banner --exit-code 1

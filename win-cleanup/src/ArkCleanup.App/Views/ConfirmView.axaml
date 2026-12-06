@@ -1,0 +1,83 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ArkCleanup.App.ViewModels"
+             xmlns:sys="using:System"
+             xmlns:mv="using:ArkCleanup.Moving"
+             x:Class="ArkCleanup.App.Views.ConfirmView"
+             x:DataType="vm:ConfirmViewModel">
+  <Border Classes="card" Padding="28,24">
+    <Panel>
+      <!-- asking -->
+      <StackPanel Spacing="12" IsVisible="{Binding IsAsking}">
+        <TextBlock Classes="h1" Text="{Binding Title}" />
+        <ItemsControl ItemsSource="{Binding Lines}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sys:String"><TextBlock Text="{Binding}" Margin="0,1" /></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="muted small wrap" Text="{Binding SafeNote}" IsVisible="{Binding HasSafeNote}" />
+
+        <StackPanel Spacing="6" IsVisible="{Binding ShowChoice}" Margin="0,4,0,0">
+          <RadioButton GroupName="how" IsChecked="{Binding UseRecycleBin}">
+            <StackPanel>
+              <TextBlock Text="Move to the Recycle Bin" FontWeight="SemiBold" />
+              <TextBlock Classes="muted small" Text="Safest: you can put anything back. The space comes back when you empty it." />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton GroupName="how" IsChecked="{Binding UsePermanent}" IsEnabled="{Binding PermanentAllowed}">
+            <StackPanel>
+              <TextBlock Text="Delete now" FontWeight="SemiBold" />
+              <TextBlock Classes="muted small" Text="{Binding PermanentNote}" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton GroupName="how" IsChecked="{Binding UseMove}" IsVisible="{Binding CanMoveInstead}">
+            <StackPanel>
+              <TextBlock Text="{x:Static mv:MoveWords.ChoiceTitle}" FontWeight="SemiBold" />
+              <TextBlock Classes="muted small wrap" Text="{x:Static mv:MoveWords.ChoiceText}" />
+            </StackPanel>
+          </RadioButton>
+          <TextBlock Classes="muted small wrap" Margin="28,0,0,0" Text="{Binding MoveNote}" IsVisible="{Binding HasMoveNote}" />
+        </StackPanel>
+
+        <Border Classes="warn" IsVisible="{Binding HasCloseFirst}"><TextBlock Text="{Binding CloseFirstText}" /></Border>
+        <Border Classes="warn" IsVisible="{Binding HasCloud}"><TextBlock Text="{Binding CloudText}" /></Border>
+        <CheckBox IsChecked="{Binding Reviewed}" IsVisible="{Binding ShowReviewTick}">
+          <TextBlock Classes="wrap" Text="I have looked at the items from “Worth a look” and want them gone." />
+        </CheckBox>
+
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+          <Button Classes="ghost big" Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" />
+          <Button Classes="primary big" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" IsDefault="True" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- working -->
+      <StackPanel Spacing="12" IsVisible="{Binding IsWorking}">
+        <TextBlock Classes="h1" Text="Freeing up space…" />
+        <ProgressBar Classes="meter" Minimum="0" Maximum="1" Value="{Binding ProgressValue}" />
+        <TextBlock Classes="muted small" Text="{Binding ProgressText}" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+
+      <!-- done -->
+      <StackPanel Spacing="12" IsVisible="{Binding IsDone}">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <PathIcon Data="{StaticResource IconCheck}" Width="26" Height="26" Foreground="{DynamicResource Tier1Brush}" />
+          <TextBlock Classes="h1" Text="{Binding ResultTitle}" />
+        </StackPanel>
+        <TextBlock Classes="wrap" Text="{Binding ResultText}" />
+        <StackPanel IsVisible="{Binding HasNotDone}" Spacing="4">
+          <TextBlock Classes="h3" Text="Left in place" />
+          <ItemsControl ItemsSource="{Binding NotDone}" MaxHeight="180">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="sys:String"><TextBlock Classes="evidence" Text="{Binding}" /></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+          <Button Classes="ghost big" Content="Empty the Recycle Bin" IsVisible="{Binding CanEmptyBin}" Command="{Binding EmptyBinCommand}" />
+          <Button Classes="primary big" Content="Done" Command="{Binding DoneCommand}" IsDefault="True" />
+        </StackPanel>
+      </StackPanel>
+    </Panel>
+  </Border>
+</UserControl>

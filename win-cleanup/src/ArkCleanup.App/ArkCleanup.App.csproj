@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    ArkCleanup.exe: the desktop app (Avalonia). The same executable is the elevated helper (ArkCleanup.exe - -elevated PIPE),
+    so there is one signed binary to trust. It runs on macOS/Linux too, against the built-in sample PC, which is how
+    the screens are developed and tested (tests/ArkCleanup.App.Tests renders them headless).
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>ArkCleanup</AssemblyName>
+    <RootNamespace>ArkCleanup.App</RootNamespace>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <ApplicationIcon>Assets\ark-cleanup.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <NoWarn>$(NoWarn);CA1001;CA1063</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ArkCleanup.Core\ArkCleanup.Core.csproj" />
+    <ProjectReference Include="..\ArkCleanup.Windows\ArkCleanup.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ArkCleanup.App.Tests" />
+  </ItemGroup>
+</Project>

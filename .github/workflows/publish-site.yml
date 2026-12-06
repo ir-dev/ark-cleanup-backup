@@ -1,0 +1,196 @@
+# Publishes the landing page (index.html, assets/ and the pages it links to) over FTP, with its download list
+# (dist/downloads.js) made from a GitHub release's downloads.json.
+#
+# Runs after every release (release.yml calls it), by hand (Actions > publish-site, optionally naming a release), and
+# when the page itself changes on main (it then links to the newest release). Secrets and variables: RELEASING.md.
+#
+# Where the downloads live (repository variable DOWNLOADS_HOST; unset: github for a public repository, site for a
+# private one, whose release files need a GitHub login):
+#   github  the links point at the GitHub release. Needs a public repository: on a private one this job stops rather
+#           than publish links visitors cannot open.
+#   site    the release's files are uploaded with the page, to dist/<tag>/, and the links point there.
+name: publish-site
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release whose downloads the page links to (empty: the newest release)'
+        required: false
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release whose downloads the page links to (empty: the newest release)'
+        required: false
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'assets/**'
+      - 'android-cleanup/pwa-app/app/privacy.html'
+      - 'android-cleanup/pwa-app/app/privacy/**'
+      - 'win-cleanup/ENTERPRISE.md'
+      - '.github/workflows/publish-site.yml'
+      - '.github/scripts/release_manifest.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-site
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the landing page
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DOWNLOADS_HOST_SETTING: ${{ vars.DOWNLOADS_HOST }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Which release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ inputs.tag }}
+        run: |
+          tag="$WANT"
+          if [ -z "$tag" ]; then
+            tag=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
+          fi
+          if [ -z "$tag" ]; then
+            echo "::notice::There is no release yet, so there is nothing to link to. Run the release workflow first."
+            exit 0
+          fi
+          [[ "$tag" =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || { echo "::error::Unexpected release tag '$tag'"; exit 1; }
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          host="$DOWNLOADS_HOST_SETTING"
+          if [ -z "$host" ]; then
+            if [ "$private" = true ]; then
+              host=site
+              echo "::notice::This repository is private, so visitors cannot open its release files: they are uploaded with the page, to dist/$tag/. Make the repository public, or set the repository variable DOWNLOADS_HOST, to choose otherwise. See RELEASING.md."
+            else
+              host=github
+            fi
+          fi
+          case "$host" in github|site) ;; *) echo "::error::DOWNLOADS_HOST must be github or site, not '$host'"; exit 1 ;; esac
+          if [ "$host" = github ] && [ "$private" = true ]; then
+            echo "::error::This repository is private: its release files need a GitHub login, so the page's download links would fail for every visitor. Make the repository public, or set the repository variable DOWNLOADS_HOST=site (or remove it) to upload the files with the page. See RELEASING.md."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "private=$private" >> "$GITHUB_OUTPUT"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          echo "Linking to release $tag (downloads on: $host)"
+
+      - name: Get the release's manifest (and, with DOWNLOADS_HOST=site, its files)
+        if: steps.rel.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+          DOWNLOADS_HOST: ${{ steps.rel.outputs.host }}
+        run: |
+          mkdir -p release
+          if [ "$DOWNLOADS_HOST" = site ]; then
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D release
+          else
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D release -p downloads.json -p SHA256SUMS.txt
+          fi
+          [ -f release/downloads.json ] || { echo "::error::Release $TAG has no downloads.json (was it made by release.yml?)"; exit 1; }
+
+      - name: Stage the site
+        if: steps.rel.outputs.tag != ''
+        env:
+          TAG: ${{ steps.rel.outputs.tag }}
+          PRIVATE: ${{ steps.rel.outputs.private }}
+          DOWNLOADS_HOST: ${{ steps.rel.outputs.host }}
+        run: |
+          mkdir -p site/dist
+          cp index.html site/
+          cp -R assets site/
+          # Pages index.html links to, at the same paths: the privacy policy for every app (with the icons and pictures
+          # it shows) and ENTERPRISE.md.
+          for f in android-cleanup/pwa-app/app/privacy.html android-cleanup/pwa-app/app/icons android-cleanup/pwa-app/app/privacy \
+                   win-cleanup/ENTERPRISE.md; do
+            mkdir -p "site/$(dirname "$f")"; cp -R "$f" "site/$f"
+          done
+          args=()
+          if [ "$DOWNLOADS_HOST" = site ]; then
+            # Apart from the page (files/ is uploaded first, and only what the host does not have yet: a release's
+            # files never change, so they are not sent again each time the page is published).
+            mkdir -p "files/dist/$TAG"
+            find release -maxdepth 1 -type f ! -name downloads.json -exec cp {} "files/dist/$TAG/" \;
+            args+=(--href-base "dist/$TAG")
+          fi
+          if [ "$PRIVATE" = true ]; then args+=(--no-release-link); fi
+          python3 .github/scripts/release_manifest.py site release/downloads.json site/dist/downloads.js "${args[@]}"
+          cp release/SHA256SUMS.txt site/dist/SHA256SUMS.txt
+          # A new query string on every publish, so browsers fetch the new download list, script and styles.
+          v="$TAG.${GITHUB_SHA:0:7}"
+          sed -i -e "s#\"assets/site.css\"#\"assets/site.css?v=$v\"#" -e "s#\"assets/site.js\"#\"assets/site.js?v=$v\"#" \
+                 -e "s#\"dist/downloads.js\"#\"dist/downloads.js?v=$v\"#" site/index.html
+          [ "$(grep -c "?v=$v\"" site/index.html)" = 3 ] || { echo "::error::index.html no longer loads site.css, site.js and dist/downloads.js as expected"; exit 1; }
+          echo "Staged:"; (cd site && find . -type f | sort | sed 's#^\./#  #')
+
+      - name: Install lftp
+        if: steps.rel.outputs.tag != ''
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp >/dev/null
+
+      # lftp reads the password from LFTP_PASSWORD (--env-password), so it is never on a command line.
+      - name: Upload over FTP
+        if: steps.rel.outputs.tag != ''
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL }}
+          FTP_PORT: ${{ vars.FTP_PORT }}
+          FTP_REMOTE_DIR: ${{ vars.FTP_REMOTE_DIR || secrets.FTP_REMOTE_DIR || '/' }}
+        run: |
+          missing=""
+          [ -n "$FTP_SERVER" ] || missing="$missing FTP_SERVER"
+          [ -n "$FTP_USERNAME" ] || missing="$missing FTP_USERNAME"
+          [ -n "$LFTP_PASSWORD" ] || missing="$missing FTP_PASSWORD"
+          [ -z "$missing" ] || { echo "::error::Missing secrets:$missing. See RELEASING.md."; exit 1; }
+          host=${FTP_SERVER#*://}; host=${host%%/*}
+          [[ "$host" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "::error::FTP_SERVER should be a host name, such as ftp.example.com"; exit 1; }
+          [[ "$FTP_REMOTE_DIR" =~ ^[A-Za-z0-9._/~-]+$ ]] || { echo "::error::FTP_REMOTE_DIR may hold only letters, digits and . _ / ~ -"; exit 1; }
+          # Unset: SFTP on port 22 (SSH's), FTPS otherwise.
+          if [ -z "$FTP_PROTOCOL" ]; then
+            if [ "$FTP_PORT" = 22 ]; then FTP_PROTOCOL=sftp; else FTP_PROTOCOL=ftps; fi
+            echo "FTP_PROTOCOL is not set: using $FTP_PROTOCOL"
+          fi
+          case "$FTP_PROTOCOL" in
+            ftps)          url="ftp://$host";  opts="set ftp:ssl-force true; set ftp:ssl-protect-data true;" ;;
+            ftps-implicit) url="ftps://$host"; opts="set ftp:ssl-protect-data true;" ;;
+            sftp)          url="sftp://$host"; opts="set sftp:auto-confirm yes;" ;;
+            ftp)           url="ftp://$host";  opts="set ftp:ssl-allow false;"
+                           echo "::warning::FTP_PROTOCOL=ftp sends the password unencrypted; use ftps if the host offers it." ;;
+            *) echo "::error::FTP_PROTOCOL must be ftps, ftps-implicit, sftp or ftp, not '$FTP_PROTOCOL'"; exit 1 ;;
+          esac
+          [ -z "$FTP_PORT" ] || url="$url:$FTP_PORT"
+          # The release's files first (only the ones the host does not have, compared by size), then the page, so it
+          # never links to a file that is not there yet.
+          files=""
+          [ ! -d files ] || files="mirror --reverse --verbose --no-perms --parallel=2 --ignore-time files/ '$FTP_REMOTE_DIR';"
+          lftp --env-password -u "$FTP_USERNAME" "$url" -e "set cmd:fail-exit yes; set net:max-retries 3; set net:timeout 30; $opts
+            $files mirror --reverse --verbose --no-perms --parallel=2 site/ '$FTP_REMOTE_DIR'; bye"
+
+      - name: Summary
+        if: steps.rel.outputs.tag != ''
+        env:
+          TAG: ${{ steps.rel.outputs.tag }}
+          DOWNLOADS_HOST: ${{ steps.rel.outputs.host }}
+        run: |
+          {
+            echo "## Landing page published"
+            echo
+            echo "- Downloads: release **$TAG**, served from **$DOWNLOADS_HOST**"
+            echo "- Page from commit \`${GITHUB_SHA:0:7}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

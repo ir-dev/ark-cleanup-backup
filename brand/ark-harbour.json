@@ -1,0 +1,66 @@
+{
+  "name": "ARK Harbour",
+  "about": "The house style of the ARK apps: a calm harbour palette (sailcloth cream, deep harbour teal, seafoam and sage) around the two-tone ARK mark. Two themes: Harbour Light and Harbour Night. Source of truth for every colour; brand/make_brand.py writes it into each app.",
+  "product": {
+    "name": "ARK Cleanup",
+    "wordmark": ["ARK", "Cleanup"],
+    "platforms": {"windows": "ARK Cleanup for Windows", "macos": "ARK Cleanup for Mac", "android": "ARK Cleanup for Android"},
+    "ids": {"code": "ArkCleanup", "kebab": "ark-cleanup", "snake": "ark_cleanup", "android": "co.immanuel.arkcleanup", "macos": "co.immanuel.arkcleanup"}
+  },
+  "themes": {
+    "light": {
+      "name": "Harbour Light",
+      "colors": {
+        "bg": "#f6f2ea", "bg2": "#efe9dd", "card": "#fffdf8", "ink": "#142b33", "ink2": "#2b4249", "muted": "#5b6e6f", "line": "#e5ded1", "soft": "#eee8dc",
+        "accent": "#2a5d66", "accentInk": "#fbf8f1", "accentSoft": "#d6e5e0",
+        "green": "#377d5e", "greenSoft": "#e1efe6", "amber": "#a2631a", "amberSoft": "#f6ead6", "plum": "#7d4f78", "plumSoft": "#f1e5ee",
+        "red": "#b8463c", "redSoft": "#f8e4e0", "fathom": "#35648c", "fathomSoft": "#e2ebf3",
+        "onTone": "#ffffff", "deep": "#142b33", "deepInk": "#f6f2ea",
+        "markHull": "#618f8b", "markKeel": "#193944", "scrim": "#142b3366"
+      },
+      "shadow": [[0, 10, 30, 0, "#142b33", 0.08], [0, 1, 2, 0, "#142b33", 0.06]]
+    },
+    "dark": {
+      "name": "Harbour Night",
+      "colors": {
+        "bg": "#0c1a1f", "bg2": "#0f1f25", "card": "#12262d", "ink": "#eee8dc", "ink2": "#d4d0c4", "muted": "#9aaeab", "line": "#223a42", "soft": "#1a3037",
+        "accent": "#8fbfae", "accentInk": "#0c1a1f", "accentSoft": "#1d3d3e",
+        "green": "#7cc79f", "greenSoft": "#15322a", "amber": "#e2ac5f", "amberSoft": "#352914", "plum": "#cf9fc8", "plumSoft": "#33223a",
+        "red": "#f08a80", "redSoft": "#3a2120", "fathom": "#8db7d9", "fathomSoft": "#16303f",
+        "onTone": "#0c1a1f", "deep": "#07110f", "deepInk": "#eee8dc",
+        "markHull": "#8fbfae", "markKeel": "#eee8dc", "scrim": "#00000099"
+      },
+      "shadow": [[0, 10, 30, 0, "#000000", 0.45]]
+    }
+  },
+  "tile": {"background": "#142b33", "hull": "#8fbfae", "keel": "#eee8dc", "note": "The app icon is always the mark in Harbour Night colours on a Deep Harbour tile, in both themes."},
+  "swatches": [
+    {"name": "Sailcloth", "hex": "#f6f2ea", "role": "Harbour Light page"},
+    {"name": "Canvas", "hex": "#fffdf8", "role": "Harbour Light card"},
+    {"name": "Deep Harbour", "hex": "#142b33", "role": "Harbour Light ink; the app-icon tile"},
+    {"name": "Keel", "hex": "#193944", "role": "the mark's deep half (on light)"},
+    {"name": "Tide", "hex": "#2a5d66", "role": "Harbour Light accent: primary buttons, links, ARK in the wordmark"},
+    {"name": "Hull Sage", "hex": "#618f8b", "role": "the mark's sage half (on light)"},
+    {"name": "Seafoam", "hex": "#8fbfae", "role": "Harbour Night accent; the mark's sage half on dark"},
+    {"name": "Sand", "hex": "#eee8dc", "role": "Harbour Night ink; the mark's deep half on dark"},
+    {"name": "Night Water", "hex": "#0c1a1f", "role": "Harbour Night page"},
+    {"name": "Kelp", "hex": "#377d5e", "role": "Safe to clean (night #7cc79f)"},
+    {"name": "Ochre", "hex": "#a2631a", "role": "Easy to get back (night #e2ac5f)"},
+    {"name": "Plum", "hex": "#7d4f78", "role": "Worth a look (night #cf9fc8)"},
+    {"name": "Rust", "hex": "#b8463c", "role": "danger and warnings (night #f08a80)"},
+    {"name": "Fathom", "hex": "#35648c", "role": "a fifth tone for things outside the three cards, such as Similar photos (night #8db7d9)"}
+  ],
+  "type": {
+    "web": "-apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "windows": "Inter (bundled with Avalonia, so screenshots made on a Mac match Windows)",
+    "android": "Roboto (the system sans)",
+    "scale": {"number": [30, 800], "h1": [28, 700], "h2": [19, 600], "h3": [16, 600], "body": [16, 400], "small": [13, 400], "label": [15, 600]},
+    "wordmark": {"ark": {"weight": 800, "tracking": "0.04em", "color": "accent"}, "product": {"weight": 700, "tracking": "-0.01em", "color": "ink"}, "gap": "0.28em", "markRatio": 1.45}
+  },
+  "shape": {"card": 18, "control": 12, "controlSmall": 10, "sheet": 22, "pill": 999, "tierStripe": 5, "focusRing": 3},
+  "contrast": [
+    ["ink", "bg", 7], ["ink", "card", 7], ["muted", "card", 4.5], ["muted", "bg", 4.5], ["accent", "card", 4.5], ["accentInk", "accent", 4.5],
+    ["green", "card", 4.5], ["amber", "card", 4.5], ["plum", "card", 4.5], ["red", "card", 4.5], ["fathom", "card", 4.5],
+    ["onTone", "green", 4.5], ["onTone", "amber", 4.5], ["onTone", "plum", 4.5], ["deepInk", "deep", 7]
+  ]
+}

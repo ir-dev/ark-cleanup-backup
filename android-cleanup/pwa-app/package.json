@@ -1,0 +1,15 @@
+{
+  "name": "ark-cleanup-android",
+  "version": "1.2.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "ARK Cleanup for Android: a PWA that finds what is filling up a phone, explains each item in plain words and removes what you pick. Runs entirely on the phone.",
+  "type": "module",
+  "scripts": {
+    "serve": "python3 serve.py",
+    "test": "node --test tests/*.test.mjs",
+    "e2e": "node tests/e2e/run.mjs",
+    "icons": "python3 ../../brand/make_brand.py"
+  },
+  "engines": { "node": ">=20" }
+}

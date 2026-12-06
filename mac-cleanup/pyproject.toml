@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ark-cleanup"
+dynamic = ["version"]
+description = "ARK Cleanup: a local disk-space advisor that finds what can go, says why, and frees the space from a screen in your browser"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "Immanuel R" }]
+license = "Apache-2.0"
+keywords = ["disk space", "cleanup", "cache", "macos", "linux", "windows", "local"]
+classifiers = [
+  "Environment :: Web Environment",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: System :: Filesystems",
+  "Topic :: Utilities",
+]
+# The classic screen (`ark-cleanup`) is standard library only; Flask is for the guided screen and the app bundle.
+dependencies = ["flask>=3.0"]
+
+[project.urls]
+Homepage = "https://github.com/ir-dev/ark-cleanup-backup/tree/main/mac-cleanup"
+Source = "https://github.com/ir-dev/ark-cleanup-backup"
+
+[project.scripts]
+ark-cleanup = "ark_cleanup.cli:main_classic"
+ark-cleanup-app = "ark_cleanup.cli:main_guided"
+ark-cleanup-desktop = "ark_cleanup.desktop:main"
+
+[tool.setuptools]
+packages = ["ark_cleanup", "ark_cleanup.web"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+ark_cleanup = ["static/*", "web/static/*", "web/static/guide/*", "web/templates/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ark_cleanup.__init__.__version__" }

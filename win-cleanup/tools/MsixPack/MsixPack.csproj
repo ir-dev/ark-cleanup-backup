@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    msixpack: builds an unsigned .msix from a layout folder on any OS (packaging/mac/build.sh uses it; Windows uses makeappx).
+    Format: an OPC zip with AppxManifest.xml, AppxBlockMap.xml (SHA-256 of every 64 KiB block) and [Content_Types].xml.
+    Entries are stored, not deflated (always valid; makeappx compresses on Windows). Signing: osslsigncode or signtool.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>msixpack</AssemblyName>
+    <RootNamespace>ArkCleanup.Tools.MsixPack</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ArkCleanup.Core.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,156 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ArkCleanup.App.ViewModels"
+             xmlns:sys="using:System"
+             xmlns:mv="using:ArkCleanup.Moving"
+             x:Class="ArkCleanup.App.Views.SettingsView"
+             x:DataType="vm:SettingsPageViewModel">
+  <StackPanel Spacing="16" MaxWidth="900" HorizontalAlignment="Left">
+    <TextBlock Classes="h1" Text="Settings" />
+
+    <Border Classes="banner" IsVisible="{Binding IsManaged}">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="h3" Text="Managed by your organisation" />
+        <ItemsControl ItemsSource="{Binding PolicyRows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sys:String"><TextBlock Classes="small wrap" Text="{Binding}" /></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="h2" Text="What counts as clutter" />
+        <TextBlock Classes="muted small wrap" IsVisible="{Binding PolicyLocksThresholds}" Text="Some of these are set by your organisation and win over what you choose here." />
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="Temporary files count after (days)" />
+          <NumericUpDown Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="365" Increment="1" Value="{Binding TempMinAgeDays}" Width="140" Margin="0,4" FormatString="0" />
+          <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="A file is big from (MB)" />
+          <NumericUpDown Grid.Row="1" Grid.Column="1" Minimum="50" Maximum="100000" Increment="50" Value="{Binding LargeFileMB}" Width="140" Margin="0,4" FormatString="0" />
+          <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="A download is forgotten after (days)" />
+          <NumericUpDown Grid.Row="2" Grid.Column="1" Minimum="7" Maximum="3650" Increment="30" Value="{Binding StaleDays}" Width="140" Margin="0,4" FormatString="0" />
+          <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="Screenshots and clips are old after (days)" />
+          <NumericUpDown Grid.Row="3" Grid.Column="1" Minimum="7" Maximum="3650" Increment="30" Value="{Binding ScreenshotDays}" Width="140" Margin="0,4" FormatString="0" />
+          <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <ToggleSwitch IsChecked="{Binding FindDuplicates}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="Look for duplicate copies" />
+            <TextBlock VerticalAlignment="Center" Text="Look for duplicate copies from (MB)" />
+          </StackPanel>
+          <NumericUpDown Grid.Row="4" Grid.Column="1" Minimum="1" Maximum="100000" Increment="5" Value="{Binding DuplicateMinMB}" Width="140" Margin="0,4" FormatString="0" IsEnabled="{Binding FindDuplicates}" />
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="How things are removed" />
+        <ToggleSwitch IsChecked="{Binding RecycleByDefault}" OnContent="Recycle Bin first (recommended)" OffContent="Delete straight away" />
+        <TextBlock Classes="muted small wrap" Text="Applies to “Easy to get back” and “Worth a look”. Items from “Safe to clean” are always deleted straight away: apps rebuild them, and moving them to the Recycle Bin would only move the problem." />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="Folders never looked in" />
+        <ItemsControl ItemsSource="{Binding Excluded}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sys:String">
+              <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                <TextBlock Classes="mono" Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="link" Content="Remove" Command="{Binding $parent[UserControl].((vm:SettingsPageViewModel)DataContext).RemoveExcludedCommand}" CommandParameter="{Binding}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Classes="ghost" Content="Add a folder…" Command="{Binding AddExcludedCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="More folders to look in" />
+        <TextBlock Classes="muted small wrap" Text="Your user folder is always checked. Add project folders on other drives here." />
+        <ItemsControl ItemsSource="{Binding Extra}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sys:String">
+              <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                <TextBlock Classes="mono" Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="link" Content="Remove" Command="{Binding $parent[UserControl].((vm:SettingsPageViewModel)DataContext).RemoveExtraCommand}" CommandParameter="{Binding}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Classes="ghost" Content="Add a folder…" Command="{Binding AddExtraCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="h2" Text="Hidden items" />
+          <TextBlock Classes="muted small" Text="{Binding HiddenText}" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="ghost" Content="Show them again" Command="{Binding ShowHiddenAgainCommand}" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <Border Classes="card">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Classes="h2" Text="Appearance" VerticalAlignment="Center" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding Themes}" SelectedIndex="{Binding ThemeIndex}" Width="200" />
+      </Grid>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="h2" Text="History" />
+          <Button Grid.Column="1" Classes="link" Content="Open the log folder" Command="{Binding OpenLogFolderCommand}" />
+        </Grid>
+        <TextBlock Classes="muted small wrap" Text="Every removal is written to a log on this PC, one line per item, so you can always see what went." />
+        <TextBlock Classes="muted small" Text="Nothing removed yet." IsVisible="{Binding !HasHistory}" />
+        <ItemsControl ItemsSource="{Binding History}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:AuditRow">
+              <Grid ColumnDefinitions="150,*,Auto" Margin="0,2">
+                <TextBlock Classes="muted small" Text="{Binding When}" />
+                <TextBlock Grid.Column="1" Classes="small" Text="{Binding What}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" Classes="small" Text="{Binding Size}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card" IsVisible="{Binding ShowMoved}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="{x:Static mv:MoveWords.MovedSection}" />
+        <TextBlock Classes="muted small" Text="{x:Static mv:MoveWords.NoMovedYet}" IsVisible="{Binding !HasMoved}" />
+        <ItemsControl ItemsSource="{Binding Moved}" MaxHeight="320">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:MovedRowViewModel">
+              <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                <TextBlock Classes="small" Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Record.Source}" />
+                <Button Grid.Column="1" Classes="link" Content="{x:Static mv:MoveWords.BringBack}"
+                        IsEnabled="{Binding !$parent[UserControl].((vm:SettingsPageViewModel)DataContext).IsBringingBack}"
+                        Command="{Binding $parent[UserControl].((vm:SettingsPageViewModel)DataContext).BringBackCommand}" CommandParameter="{Binding}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="small wrap" Text="{Binding MovedStatus}" IsVisible="{Binding MovedStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="h2" Text="About" />
+        <TextBlock Text="{Binding Version}" />
+        <TextBlock Classes="muted small wrap" Text="ARK Cleanup works entirely on this PC. It never goes online, has no account, shows no ads and sends no usage data. It reads file names, sizes and dates to make its suggestions and keeps nothing but your settings, the log of what you removed and the list of what you moved. The only connections it makes are to a drive you choose under Move to a drive, and only to one plugged into this PC or on your home network." />
+        <TextBlock Classes="mono" Text="{Binding DataFolder}" />
+        <Button Classes="link" Content="Privacy policy" Command="{Binding OpenPrivacyCommand}" HorizontalAlignment="Left" Margin="-4,0,0,0" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

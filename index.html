@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ARK Cleanup — free up space on Windows, Mac and Android</title>
+<meta name="description" content="ARK Cleanup finds what is filling up your PC, Mac or phone, sorts it into three plain cards — Safe to clean, Easy to get back, Worth a look — says why for every item, and removes only what you pick, or moves big files to your own drive. Nothing is sent to the internet.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1a1f" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="ARK Cleanup — free up space without the guesswork">
+<meta property="og:description" content="One clean-up app for Windows, Mac and Android: three plain cards, the facts behind every suggestion, and nothing sent to the internet.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  /* Theme before first paint: a saved choice wins, otherwise the system's. */
+  (function () {
+    var d = document.documentElement, saved = null;
+    d.classList.remove("no-js");
+    try { saved = localStorage.getItem("ark-cleanup-theme"); } catch (e) {}
+    d.dataset.theme = saved || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  })();
+</script>
+<script src="dist/downloads.js" defer onerror="window.ARK_CLEANUP_DIST_MISSING = true"></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.6-3.4 8.4-8 9-4.6-.6-8-4.4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-offline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5M5 12.6a10 10 0 0 1 3.5-2.1M19 12.6a10 10 0 0 0-2.4-1.6M8.5 16.1a5 5 0 0 1 7 0"/><path d="M12 20h.01M3 3l18 18"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 10.5l5 5 5-5"/><path d="M5 20h14"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-photos" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="14" height="14" rx="2.5"/><path d="M7 3h11a3 3 0 0 1 3 3v11"/><path d="m3 16 4-4 4 4 2-2 4 4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="i-apps" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-browser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M2.5 9h19"/><path d="M6 6.5h.01M9 6.5h.01" stroke-linecap="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c-4 0-7-3-7-7v-3.5a1.5 1.5 0 0 1 3 0V13M8 12V5.5a1.5 1.5 0 0 1 3 0V11M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6.5a1.5 1.5 0 0 1 3 0V15c0 4-2 7-5 7"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M2 21h20"/><path d="M8 7h4M8 11h4M8 15h4" stroke-linecap="round"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M17 6l2.5 2.5M14.5 8.5 17 11"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h4l5-4.5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h15M4 15h15M10 3 8 21M16 3l-2 18"/></symbol>
+    <symbol id="os-windows" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.4 10.4 4.4v7.1H3zM11.4 4.2 21 3v8.5h-9.6zM3 12.5h7.4v7.1L3 18.6zM11.4 12.5H21V21l-9.6-1.3z"/></symbol>
+    <symbol id="os-apple" viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.7c0-2.5 2-3.7 2.1-3.8-1.2-1.7-3-1.9-3.6-1.9-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.8-1.1-2.9-4.2zM13.9 5.3c.7-.9 1.2-2 1-3.3-1 .1-2.2.7-2.9 1.6-.6.7-1.2 1.9-1.1 3.1 1.2.1 2.3-.6 3-1.4z"/></symbol>
+    <symbol id="os-android" viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.5 19.4 6.3a.4.4 0 0 0-.7-.4l-1.8 3.2A11 11 0 0 0 12 8a11 11 0 0 0-4.9 1.1L5.3 5.9a.4.4 0 1 0-.7.4l1.8 3.2A9.6 9.6 0 0 0 1.5 17h21a9.6 9.6 0 0 0-4.9-7.5zM7 14.4a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2zm10 0a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2z"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7 3.6 3.6 0 0 1 .1-2.7s.8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7a3.9 3.9 0 0 1 1 2.7c0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="#main" aria-label="ARK Cleanup, back to the top">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="wordmark"><b>ARK</b> Cleanup</span>
+    </a>
+    <nav class="nav" id="nav" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#apps">The apps</a>
+      <a href="#compare">Compare</a>
+      <a href="#safety">Safety</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#it">For IT</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="top-actions">
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch between light and dark">
+        <svg class="only-light"><use href="#i-moon"/></svg><svg class="only-dark"><use href="#i-sun"/></svg>
+      </button>
+      <a class="btn sm" href="#download"><svg><use href="#i-download"/></svg>Download</a>
+      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg><use href="#i-menu"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ================================================================ hero -->
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="pill"><span class="dot"></span>Windows · macOS · Android</span>
+      <h1 id="hero-title">Free up space <span class="grad">without the guesswork.</span></h1>
+      <p class="lede">ARK Cleanup looks through your PC, Mac or phone and sorts what it finds into three plain cards: <b>Safe to clean</b>, <b>Easy to get back</b> and <b>Worth a look</b>. It tells you why for every item, and removes only what you pick. Big files you want to keep can move to a USB drive or the drive on your Wi-Fi router instead. Nothing is ever sent to the internet.</p>
+      <div class="hero-cta">
+        <a class="btn" id="heroCta" href="#download"><svg><use href="#i-download"/></svg><span class="btn-text"><span id="heroCtaText">Download ARK Cleanup</span><small id="heroCtaSub">Windows, macOS and Android</small></span></a>
+        <a class="btn ghost" href="#how">See how it works <svg><use href="#i-arrow"/></svg></a>
+      </div>
+      <ul class="trust">
+        <li><svg><use href="#i-check"/></svg>No account</li>
+        <li><svg><use href="#i-check"/></svg>No ads or tracking</li>
+        <li><svg><use href="#i-check"/></svg>No internet needed</li>
+        <li><svg><use href="#i-check"/></svg>Undo where your device allows</li>
+      </ul>
+      <p class="platform-note" id="heroNote"></p>
+    </div>
+
+    <div class="stage" aria-label="ARK Cleanup on a Windows PC, a Mac and an Android phone">
+      <div class="device win reveal">
+        <div class="titlebar"><span>ARK Cleanup — Windows</span><span class="ctl"><i>–</i><i>▢</i><i>✕</i></span></div>
+        <img class="only-light" src="assets/shots/windows-1-clean.webp" width="1600" height="900" alt="ARK Cleanup for Windows: the drive is 91% full, you could free up to 142 GB, three cards below">
+        <img class="only-dark" src="assets/shots/windows-6-clean-dark.webp" width="1600" height="900" alt="ARK Cleanup for Windows in dark mode">
+      </div>
+      <div class="device mac reveal">
+        <div class="titlebar"><span></span><span></span><span></span><em>127.0.0.1</em></div>
+        <img class="only-light" src="assets/shots/macos-guided.webp" width="1200" height="690" alt="ARK Cleanup for Mac: you could free up to 234 MB, three cards">
+        <img class="only-dark" src="assets/shots/macos-guided-dark.webp" width="1200" height="690" alt="ARK Cleanup for Mac in dark mode">
+      </div>
+      <div class="device phone reveal">
+        <img src="assets/shots/android-phone-1.webp" width="540" height="960" alt="ARK Cleanup for Android: 77% of what was checked can go">
+      </div>
+      <div class="chip c1"><span class="ico"><svg><use href="#i-clock"/></svg></span>Nothing in it changed for 214 days</div>
+      <div class="chip c2"><span class="ico"><svg><use href="#i-hash"/></svg></span>Recognised by billing-api.csproj next to it</div>
+      <div class="chip c3"><span class="ico"><svg><use href="#i-photos"/></svg></span>Same bytes as holiday.mp4, which stays</div>
+    </div>
+  </div>
+</section>
+
+<div class="facts" aria-label="ARK Cleanup in numbers">
+  <ul>
+    <li><b>3</b> platforms, one way of thinking</li>
+    <li><b>0</b> bytes sent to the internet</li>
+    <li><b>3</b> plain cards instead of a wall of paths</li>
+    <li><b>30 days</b> in ARK Cleanup's own bin on Android</li>
+    <li><b>56,760</b> file names that the Android app and the web app must answer the same way</li>
+    <li><b>24</b> phone permissions explained in one place</li>
+    <li><b>4</b> ways to install on Windows</li>
+    <li><b>11</b> Android versions tested, 8.0 to 16</li>
+    <li aria-hidden="true"><b>3</b> platforms, one way of thinking</li>
+    <li aria-hidden="true"><b>0</b> bytes sent to the internet</li>
+    <li aria-hidden="true"><b>3</b> plain cards instead of a wall of paths</li>
+    <li aria-hidden="true"><b>30 days</b> in ARK Cleanup's own bin on Android</li>
+    <li aria-hidden="true"><b>56,760</b> file names that the Android app and the web app must answer the same way</li>
+    <li aria-hidden="true"><b>24</b> phone permissions explained in one place</li>
+    <li aria-hidden="true"><b>4</b> ways to install on Windows</li>
+    <li aria-hidden="true"><b>11</b> Android versions tested, 8.0 to 16</li>
+  </ul>
+</div>
+
+<!-- ================================================================ three cards -->
+<section id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <div class="section-head center reveal">
+      <span class="eyebrow">How it works</span>
+      <h2 id="how-title">Everything it finds lands on one of three cards.</h2>
+      <p>The same three cards, in the same words, on every device. Each card says how much it holds and what happens if you clear it, so you decide with the facts in front of you.</p>
+    </div>
+    <div class="tiers">
+      <article class="tier t1 reveal">
+        <div class="tier-top"><span class="tier-badge"><svg><use href="#i-sparkle"/></svg></span><h3>Safe to clean</h3></div>
+        <p class="say">Temporary files your apps keep to start faster. They come back on their own, so there is nothing to lose.</p>
+        <p class="rule">One button: “Clean all of this”.</p>
+        <ul>
+          <li><i>WIN</i>%TEMP% untouched for 2 days</li><li><i>WIN</i>browser caches, per profile</li><li><i>WIN</i>shader caches</li>
+          <li><i>MAC</i>~/Library/Caches</li><li><i>MAC</i>Xcode DerivedData</li><li><i>ALL</i>pip, uv, npm caches</li>
+          <li><i>AND</i>.thumbnails</li><li><i>AND</i>WhatsApp .Statuses</li><li><i>ALL</i>crash reports, logs</li>
+        </ul>
+        <div class="meter" aria-hidden="true"><span style="--w: 34%"></span></div>
+      </article>
+      <article class="tier t2 reveal">
+        <div class="tier-top"><span class="tier-badge"><svg><use href="#i-rotate"/></svg></span><h3>Easy to get back</h3></div>
+        <p class="say">Installers you already used, developer packages, tool downloads, exact duplicates. Each is one download or rebuild away.</p>
+        <p class="rule">Opens a list. Nothing is picked for you.</p>
+        <ul>
+          <li><i>ALL</i>node_modules, bin/obj, .venv, only with a project file beside them</li><li><i>ALL</i>NuGet, Gradle, Maven stores</li>
+          <li><i>ALL</i>Hugging Face cache</li><li><i>ALL</i>byte-identical duplicates</li><li><i>WIN</i>OneDrive files made online-only</li>
+          <li><i>AND</i>.apk installers</li><li><i>AND</i>Telegram media</li>
+        </ul>
+        <div class="meter" aria-hidden="true"><span style="--w: 58%"></span></div>
+      </article>
+      <article class="tier t3 reveal">
+        <div class="tier-top"><span class="tier-badge"><svg><use href="#i-eye"/></svg></span><h3>Worth a look</h3></div>
+        <p class="say">Big files only you can judge: videos, virtual machine disks, AI models, forgotten downloads. Nothing here goes unless you pick it.</p>
+        <p class="rule">Removing needs a tick: “I have looked at them”.</p>
+        <ul>
+          <li><i>ALL</i>very large files</li><li><i>ALL</i>VM disks: .vhdx, .vmdk, Docker.raw</li><li><i>ALL</i>AI models: .gguf, Ollama</li>
+          <li><i>ALL</i>downloads untouched for months</li><li><i>ALL</i>old screen recordings</li><li><i>AND</i>a RAW next to its JPEG</li><li><i>WIN</i>iPhone backups</li>
+        </ul>
+        <div class="meter" aria-hidden="true"><span style="--w: 82%"></span></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ evidence -->
+<section class="dark-band" id="smart" aria-labelledby="smart-title">
+  <div class="wrap">
+    <div class="evidence">
+      <div class="reveal">
+        <div class="section-head">
+          <span class="eyebrow">Intelligent, never a guess</span>
+          <h2 id="smart-title">Every suggestion comes with its reason.</h2>
+          <p>ARK Cleanup never says “junk found”. Each suggestion shows the facts behind it, on screen and in reports, so you can check them yourself.</p>
+        </div>
+        <div class="principles">
+          <div class="principle"><h3>The same disk gives the same list</h3><p>Fixed rules, sorted listings and no sampling. Run it twice and you get the same answer, in the same order.</p></div>
+          <div class="principle"><h3>Sizes you would really get back</h3><p>It counts the space a file really takes on disk, not the size it reports, so a sparse virtual disk counts as what it holds. Cloud placeholders count as nothing and are never downloaded, and two hard links count as one file.</p></div>
+          <div class="principle"><h3>Grouped by who owns it</h3><p>“Google Chrome · saved website files”, “Project: billing-api · developer packages &amp; build output”. Not a wall of folder names.</p></div>
+        </div>
+      </div>
+      <div class="quotes reveal">
+        <div class="quote"><svg><use href="#i-clock"/></svg><div><b>“Nothing in it changed for 214 days”</b><span>Age is measured by when files were created and changed, not just opened.</span></div></div>
+        <div class="quote"><svg><use href="#i-hash"/></svg><div><b>“Recognised by billing-api.csproj next to it”</b><span>Build folders count only with their project file beside them.</span></div></div>
+        <div class="quote"><svg><use href="#i-photos"/></svg><div><b>“Same bytes as …\Videos\holiday.mp4, which stays”</b><span>For a duplicate, the copy in your own folders is the one that stays.</span></div></div>
+        <div class="quote"><svg><use href="#i-apps"/></svg><div><b>“Windows has no record of you opening it in 10 months”</b><span>An app counts as unused only when Windows' own launch record says so. Otherwise ARK Cleanup says it cannot tell.</span></div></div>
+        <div class="quote"><svg><use href="#i-folder"/></svg><div><b>“Already unpacked into ‘photos-2024’ next to it”</b><span>An archive is suggested only when its unpacked copy is right beside it.</span></div></div>
+        <div class="quote"><svg><use href="#i-lock"/></svg><div><b>“Google Chrome is open: close it first”</b><span>Files an app is using are named and skipped, never forced.</span></div></div>
+      </div>
+    </div>
+    <div class="phases reveal" aria-label="The six phases of a scan">
+      <div class="phase"><b>Known places</b><span>Caches and logs that each system keeps in fixed folders.</span></div>
+      <div class="phase"><b>Cache folders</b><span>“Cache”, “GPUCache”, “Crashpad” and the like inside each app's own data.</span></div>
+      <div class="phase"><b>Your folders</b><span>Build output, only when its project file sits beside it; installers, big files, old downloads.</span></div>
+      <div class="phase"><b>Editors</b><span>Old versions of code-editor extensions, and workspace data for folders that no longer exist.</span></div>
+      <div class="phase"><b>Duplicates</b><span>Same size, then the same first and last 64 KB, then the same whole content.</span></div>
+      <div class="phase"><b>Finish</b><span>Nested items merged, real sizes, your hidden items left out, a fixed order.</span></div>
+    </div>
+    <p class="phases-cap">The Mac scan, step by step. Windows and Android follow the same idea with rules of their own.</p>
+  </div>
+</section>
+
+<!-- ================================================================ platforms -->
+<section id="apps" aria-labelledby="apps-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">The apps</span>
+      <h2 id="apps-title">Built natively for each device.</h2>
+      <p>Each app is built for its own system and does what that system allows. They all share the three cards, the plain wording and the safety rules.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Platforms">
+      <button class="tab" role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="true"><svg><use href="#os-windows"/></svg>Windows</button>
+      <button class="tab" role="tab" id="tab-macos" aria-controls="panel-macos" aria-selected="false" tabindex="-1"><svg><use href="#os-apple"/></svg>macOS</button>
+      <button class="tab" role="tab" id="tab-android" aria-controls="panel-android" aria-selected="false" tabindex="-1"><svg><use href="#os-android"/></svg>Android</button>
+    </div>
+
+    <!-- Windows -->
+    <div class="panel" role="tabpanel" id="panel-windows" aria-labelledby="tab-windows">
+      <div>
+        <h3>ARK Cleanup for Windows</h3>
+        <p class="sub">Windows 10 (version 2004) or later · x64 and ARM64 · English</p>
+        <ul class="feature-list">
+          <li><span class="fi"><svg><use href="#i-sparkle"/></svg></span><div><b>Clean</b><span>A ring showing how full the Windows drive is, one sentence (“You could free up to 58 GB”) and the three cards. Lists are grouped by app or project, with search, <em>Show me</em> and <em>Hide this</em>. A bar keeps the total, and one confirmation offers the Recycle Bin or delete now.</span></div></li>
+          <li><span class="fi"><svg><use href="#os-windows"/></svg></span><div><b>Windows' own leftovers</b><span>Update files, the previous Windows (with the rollback days left), upgrade leftovers, the component store (through DISM), memory dumps, error reports, restore points, the hibernation file and old driver packages.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-apps"/></svg></span><div><b>Apps</b><span>Large apps you have not opened in months, according to Windows' own launch record. Also old .NET SDKs, Steam games you have not played in months, and what starts with Windows.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-chart"/></svg></span><div><b>Insights</b><span>Your drives, space by kind of file, the biggest folders, and clean-ups that belong to other tools (WSL disks, Docker, Outlook's offline copy, the search index).</span></div></li>
+          <li><span class="fi"><svg><use href="#i-folder"/></svg></span><div><b>Move to a drive</b><span>Instead of deleting, move big files to a USB drive, the drive on your router, a NAS, your cloud folder (OneDrive, Dropbox, Google Drive) or an FTP server you type. Each file is copied and checked before it goes from the PC, a move that is cut off carries on where it stopped, and <em>Bring back</em> returns any file. Organisations can switch it off.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-rotate"/></svg></span><div><b>Back up by itself</b><span>Choose a drive once and ARK Cleanup keeps new photos and videos copied there, with every copy checked. It works in the background while the PC is charging and on Wi-Fi, and after anything interrupts it, it carries on from where it stopped. <em>Make room by itself</em> can then remove what is safely backed up, and <em>Bring everything back</em> restores it all, even to a new PC.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-gear"/></svg></span><div><b>Settings and history</b><span>Thresholds, the Recycle Bin by default, folders it never looks in, theme, the history of every clean-up, and any policy your organisation has set.</span></div></li>
+        </ul>
+        <h4 class="subhead">One app, four ways to install</h4>
+        <div class="editions">
+          <div class="edition"><b>Installer (MSI) <span class="tag">ready</span></b><span>Installs for everyone on the PC and can install silently. Suits Intune, SCCM and Group Policy.</span></div>
+          <div class="edition"><b>Portable <span class="tag">ready</span></b><span>A zip file: unzip it anywhere and run it. Good for a USB stick or a quick try.</span></div>
+          <div class="edition"><b>Organisation MSIX <span class="tag">ready</span></b><span>For Intune or App Installer, signed with your organisation's certificate. Asks for administrator rights once when needed.</span></div>
+          <div class="edition"><b>Microsoft Store <span class="tag soon">coming</span></b><span>Never asks for administrator rights. For system-wide clean-ups it opens Windows' own Storage settings.</span></div>
+        </div>
+      </div>
+      <div class="gallery">
+        <figure class="shot"><img class="only-light" src="assets/shots/windows-1-clean.webp" width="1600" height="900" loading="lazy" alt="Clean page: ring at 91%, three cards with 22.1 GB, 32.9 GB and 86.7 GB"><img class="only-dark" src="assets/shots/windows-6-clean-dark.webp" width="1600" height="900" loading="lazy" alt="Clean page in dark mode"><figcaption>Clean, on the built-in sample PC</figcaption></figure>
+        <div class="thumbs" style="grid-template-columns: 1fr 1fr">
+          <figure class="shot"><img src="assets/shots/windows-2-easy-to-get-back.webp" width="1600" height="900" loading="lazy" alt="Easy to get back: a list grouped by owner with switches"><figcaption>Easy to get back</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/windows-3-windows.webp" width="1600" height="900" loading="lazy" alt="Windows page: update files, previous Windows, hibernation"><figcaption>Windows itself</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/windows-4-apps.webp" width="1600" height="900" loading="lazy" alt="Apps page: apps not opened in months, startup apps"><figcaption>Apps</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/windows-5-insights.webp" width="1600" height="900" loading="lazy" alt="Insights page: drives, space by kind, biggest folders"><figcaption>Insights</figcaption></figure>
+        </div>
+      </div>
+    </div>
+
+    <!-- macOS -->
+    <div class="panel" role="tabpanel" id="panel-macos" aria-labelledby="tab-macos" hidden>
+      <div>
+        <h3>ARK Cleanup for Mac</h3>
+        <p class="sub">A Mac app for Apple silicon · also runs on Linux and Windows with Python 3.9 or later</p>
+        <ul class="feature-list">
+          <li><span class="fi"><svg><use href="#i-browser"/></svg></span><div><b>Double-click, and it opens in your browser</b><span>ARK Cleanup.app brings its own Python, so there is nothing else to install. It has no Dock icon and runs as long as its browser tab is open. <em>Quit ARK Cleanup</em> stops it at once.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-sparkle"/></svg></span><div><b>The guided screen</b><span>A ring, one sentence and three plain cards. Lists are grouped by the app or project the files belong to, with <em>Show me</em> and <em>Hide this</em>. One confirmation offers the Trash (safest) or delete now, then offers to empty the Trash.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-folder"/></svg></span><div><b>Move to a drive</b><span>Move big files to a disk you plug in, a shared folder, the drive on your router, your cloud folder (OneDrive, Dropbox, Google Drive, iCloud Drive) or an FTP server you type, instead of deleting them. Each copy is checked before the file goes from the Mac; a cut-off move carries on where it stopped, and <em>Bring back</em> returns any file. A short video shows how to set up a drive on your router.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-rotate"/></svg></span><div><b>Back up by itself</b><span>Choose a drive once and ARK Cleanup keeps new photos and videos copied there, with every copy checked. It works in the background while the Mac is charging and on Wi-Fi, and after anything interrupts it, it carries on from where it stopped. <em>Make room by itself</em> can then remove what is safely backed up, and <em>Bring everything back</em> restores it all, even to a new Mac.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-list"/></svg></span><div><b>The classic screen</b><span>Every path in a sortable table. Filter by text, category and minimum size; sort by priority, size, age or path; export the list as CSV or JSON.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-terminal"/></svg></span><div><b>More ways to free space</b><span>Clean-ups that belong to other tools, such as <code>docker system prune</code>, <code>brew cleanup</code> and <code>uv cache clean</code>. Each is shown only when that tool is installed, with Run and Copy buttons.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-lock"/></svg></span><div><b>Only this Mac can reach it</b><span>The screen listens on 127.0.0.1 only, and every request needs a code that only the page ARK Cleanup opened knows. Other websites in your browser cannot reach it.</span></div></li>
+        </ul>
+        <h4 class="subhead">From the command line, on any system</h4>
+        <div class="mini-cols">
+          <div class="edition"><b>Install the commands</b><span><code>uv tool install .</code> from <code>mac-cleanup/</code> adds <code>ark-cleanup</code>, <code>ark-cleanup-app</code> and <code>ark-cleanup-desktop</code>.</span></div>
+          <div class="edition"><b>Just a report</b><span><code>ark-cleanup --report</code>, or <code>--json out.json</code>, to see the list without a screen.</span></div>
+        </div>
+      </div>
+      <div class="gallery">
+        <figure class="shot"><img class="only-light" src="assets/shots/macos-guided.webp" width="1200" height="690" loading="lazy" alt="Guided screen: 98% full, you could free up to 234 MB, cards with 51 MB, 64 MB, 119 MB"><img class="only-dark" src="assets/shots/macos-guided-dark.webp" width="1200" height="690" loading="lazy" alt="Guided screen in dark mode"><figcaption>The guided screen, scanning a sample home folder</figcaption></figure>
+        <figure class="shot"><img src="assets/shots/macos-easy-to-get-back.webp" width="1200" height="690" loading="lazy" alt="Easy to get back list: Downloads (used installers) and two projects' developer packages, one group switched on, 31 MB selected"><figcaption>Grouped by owner: projects, downloads, model caches</figcaption></figure>
+      </div>
+    </div>
+
+    <!-- Android -->
+    <div class="panel" role="tabpanel" id="panel-android" aria-labelledby="tab-android" hidden>
+      <div>
+        <h3>ARK Cleanup for Android</h3>
+        <p class="sub">A native app for Android 8.0 and newer · and a web app you can install from Chrome</p>
+        <div class="editions" style="margin-bottom: 26px">
+          <div class="edition"><b>Native app</b><span>Sees the whole storage with one permission, or just the folders you add. Removed files go to ARK Cleanup's own bin for 30 days, with undo. <strong>It uses the network only to send your files where you choose: your own drive, or your OneDrive or Dropbox once you sign in.</strong></span></div>
+          <div class="edition"><b>Web app</b><span>Install it from Chrome, no store needed. It sees only the folders you grant, one at a time. A web page has no bin, so removal is final, and it offers a checklist instead.</span></div>
+        </div>
+        <ul class="feature-list">
+          <li><span class="fi"><svg><use href="#i-sparkle"/></svg></span><div><b>Clean</b><span>The three cards, lists grouped by the app the files belong to, a running total and one confirmation. It ends with <em>More ways to free space</em> for what Android keeps out of reach of every app.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-photos"/></svg></span><div><b>Copies and look-alikes</b><span><em>Duplicate files</em>: choose the copy that stays. <em>Similar photos</em>: retakes and bursts of one scene, as alike as you choose (1–30% different). The best shot of each group always stays.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-download"/></svg></span><div><b>Move to a drive <small>(native app)</small></b><span>Move big videos and photos to the drive on your Wi-Fi router, a NAS, a USB drive, or your OneDrive or Dropbox, instead of deleting them. Each file is checked on the drive before it leaves the phone, the move carries on after the screen goes off or the Wi-Fi drops, and <em>Bring back</em> returns any file.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-rotate"/></svg></span><div><b>Back up by itself <small>(native app)</small></b><span>Choose a drive once and ARK Cleanup keeps new photos and videos copied there, with every copy checked. It works in the background while the phone is charging and on Wi-Fi, and after anything interrupts it, it carries on from where it stopped. <em>Make room by itself</em> can then remove what is safely backed up, and <em>Bring everything back</em> restores it all, even to a new phone.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-folder"/></svg></span><div><b>Manage <small>(native app)</small></b><span>Space by kind of file, a file browser (open, share, rename, move, copy), and search by name, kind, size and age. Also empty folders, the bin, and installed apps by size and last use.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-speaker"/></svg></span><div><b>Care for the phone itself</b><span>Speaker clean (a 165 Hz tone to shake out water), screen wipe, pixel check, clipboard wipe and duplicate contacts. A device check-up tests each part: touch, speaker, microphone, cameras, GPS, sensors, Bluetooth, NFC and USB.</span></div></li>
+          <li><span class="fi"><svg><use href="#i-key"/></svg></span><div><b>Access</b><span>Every permission in one place: what it is for, whether it is on, and a button to ask for it. The web app covers all 24 kinds a web page can request.</span></div></li>
+        </ul>
+      </div>
+      <div class="gallery">
+        <div class="phones">
+          <figure class="shot"><img src="assets/shots/android-phone-1.webp" width="540" height="960" loading="lazy" alt="Clean: ring at 77%, you could free up to 4.8 MB"><figcaption>Clean</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/android-phone-3.webp" width="540" height="960" loading="lazy" alt="Easy to get back list grouped by WhatsApp and Downloads"><figcaption>Easy to get back</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/android-phone-4.webp" width="540" height="960" loading="lazy" alt="Remove sheet: move to ARK Cleanup's bin, remove for good, or a checklist"><figcaption>Bin, for good, or checklist</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/android-phone-7.webp" width="540" height="960" loading="lazy" alt="Duplicate copies with the copy that stays marked"><figcaption>Duplicates</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/android-phone-5.webp" width="540" height="960" loading="lazy" alt="Manage: what takes the space, by kind"><figcaption>Manage</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/android-phone-6.webp" width="540" height="960" loading="lazy" alt="File browser in the Camera folder"><figcaption>File browser</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/android-phone-2.webp" width="540" height="960" loading="lazy" alt="Worth a look card and More ways to free space"><figcaption>Worth a look</figcaption></figure>
+          <figure class="shot"><img src="assets/shots/android-phone-8.webp" width="540" height="960" loading="lazy" alt="Care: speaker clean, screen wipe, pixel check"><figcaption>Care</figcaption></figure>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ compare -->
+<section class="alt" id="compare" aria-labelledby="compare-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Side by side</span>
+      <h2 id="compare-title">What each app can do.</h2>
+      <p>Each app does as much as its system allows: a web page cannot use a bin or read storage totals, and only Windows has system-wide clean-ups.</p>
+    </div>
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th scope="col">Feature</th><th scope="col">Windows</th><th scope="col">macOS</th><th scope="col">Android app</th><th scope="col">Android web app</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Three cards, plain words, grouped by owner</th><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td></tr>
+          <tr><th scope="row">Undo after removing</th><td><span class="yes">Recycle Bin</span><small>Files from “Safe to clean” are deleted outright</small></td><td><span class="yes">Trash</span><small>or delete now, your choice</small></td><td><span class="yes">Own bin, 30 days</span><small>7 to 60 days, in Settings</small></td><td><span class="no"></span> <small>Final; a checklist for your Files app instead</small></td></tr>
+          <tr><th scope="row">How full the device really is</th><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="no"></span> <small>Chrome hides it; shows the share of what was checked</small></td></tr>
+          <tr><th scope="row">Exact duplicates</th><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span><small>choose the copy that stays</small></td><td><span class="yes">Yes</span><small>choose the copy that stays</small></td></tr>
+          <tr><th scope="row">Similar photos</th><td><span class="no"></span></td><td><span class="no"></span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td></tr>
+          <tr><th scope="row">System clean-ups</th><td><span class="yes">Yes</span><small>update files, Windows.old, DISM, restore points, drivers</small></td><td><span class="no"></span></td><td><span class="no"></span></td><td><span class="no"></span></td></tr>
+          <tr><th scope="row">Unused apps</th><td><span class="yes">Yes</span><small>from Windows' launch record</small></td><td><span class="no"></span></td><td><span class="yes">Yes</span><small>by size and last opened</small></td><td><span class="no"></span></td></tr>
+          <tr><th scope="row">Other tools' clean-ups</th><td><span class="yes">Yes</span><small>WSL, Docker, Outlook, search index</small></td><td><span class="yes">Yes</span><small>Docker, Homebrew, uv, Xcode…</small></td><td><span class="yes">Yes</span><small>Android's own screens, Photos, WhatsApp</small></td><td><span class="yes">Yes</span><small>the same, as guided taps</small></td></tr>
+          <tr><th scope="row">Move to a drive</th><td><span class="yes">Yes</span><small>USB, router drive, NAS, cloud folder or FTP server</small></td><td><span class="yes">Yes</span><small>USB, shared folder, router drive, cloud folder or FTP server</small></td><td><span class="yes">Yes</span><small>USB, router drive, NAS, OneDrive or Dropbox</small></td><td><span class="no"></span></td></tr>
+          <tr><th scope="row">Back up by itself, and bring everything back</th><td><span class="yes">Yes</span><small>while charging</small></td><td><span class="yes">Yes</span><small>while charging</small></td><td><span class="yes">Yes</span><small>while charging, on Wi-Fi</small></td><td><span class="no"></span></td></tr>
+          <tr><th scope="row">File browser and search</th><td><span class="no"></span></td><td><span class="no"></span></td><td><span class="yes">Yes</span></td><td><span class="no"></span></td></tr>
+          <tr><th scope="row">Phone care tools</th><td><span class="no"></span></td><td><span class="no"></span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td></tr>
+          <tr><th scope="row">Command line</th><td><span class="yes">ark-cleanup-cli</span></td><td><span class="yes">ark-cleanup</span><small>--report, --json</small></td><td><span class="no"></span></td><td><span class="no"></span></td></tr>
+          <tr><th scope="row">Organisation policy and audit log</th><td><span class="yes">Yes</span><small>Group Policy, Intune, event log</small></td><td><span class="no"></span></td><td><span class="no"></span></td><td><span class="no"></span></td></tr>
+          <tr><th scope="row">Light and dark</th><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td></tr>
+          <tr><th scope="row">No internet needed, sends nothing to us</th><td><span class="yes">Yes</span><small>online only for a cloud or server you chose</small></td><td><span class="yes">Yes</span><small>online only for a cloud or server you chose</small></td><td><span class="yes">Yes</span><small>online only for a cloud or server you chose</small></td><td><span class="yes">Yes</span><small>offline once opened</small></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ safety -->
+<section id="safety" aria-labelledby="safety-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Safety first</span>
+      <h2 id="safety-title">Checked again at the moment of removal.</h2>
+      <p>A scan can be minutes old by the time you press the button. Each of these checks runs again just before anything is removed.</p>
+    </div>
+    <div class="guards">
+      <div class="guard reveal"><span class="gi"><svg><use href="#i-list"/></svg></span><h3>Only what the scan found</h3><p>Only items from the latest scan can be removed, at the exact path the scan saw. Protected places are always refused: system folders, your main folders, credentials, keys and <code>.ssh</code>.</p></div>
+      <div class="guard reveal"><span class="gi"><svg><use href="#i-clock"/></svg></span><h3>Changed since? It stays.</h3><p>If a file's size or date has changed since the scan, it is left alone.</p></div>
+      <div class="guard reveal"><span class="gi"><svg><use href="#i-copy"/></svg></span><h3>The last copy is never “a duplicate”</h3><p>A duplicate is removed only while its twin is confirmed to still be there. Select a whole group and the best copy is kept, and ARK Cleanup says so.</p></div>
+      <div class="guard reveal"><span class="gi"><svg><use href="#i-link"/></svg></span><h3>Links are never followed</h3><p>A link is removed as a link, never the folder it points to. A folder that became a link after the scan is refused.</p></div>
+      <div class="guard reveal"><span class="gi"><svg><use href="#i-hand"/></svg></span><h3>In use? Skipped, not forced</h3><p>Files an app has open are skipped and named (“in use by Microsoft Teams”). Nothing is ever forced.</p></div>
+      <div class="guard reveal"><span class="gi"><svg><use href="#i-trash"/></svg></span><h3>Undo wherever possible</h3><p>Recycle Bin on Windows, Trash on the Mac, ARK Cleanup's own 30-day bin on Android. Where removal is final, ARK Cleanup offers a checklist instead.</p></div>
+    </div>
+    <div class="leaves reveal">
+      <h3>What it leaves alone, on purpose</h3>
+      <ul>
+        <li>The registry: “registry cleaners” free nothing and break things</li><li>WinSxS by hand (DISM does it properly)</li><li>C:\Windows\Installer and Package Cache</li>
+        <li>Prefetch and the page file</li><li>Mailboxes</li><li>Browser history, cookies and passwords</li><li>Credentials and keys</li>
+        <li>WhatsApp's databases and backups</li><li>Downloads less than a day old</li><li>.nomedia files</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ privacy -->
+<section class="dark-band" id="privacy" aria-labelledby="privacy-title">
+  <div class="wrap privacy">
+    <div class="reveal">
+      <span class="eyebrow">Privacy</span>
+      <div class="big-zero" aria-hidden="true">0</div>
+      <p id="privacy-title">bytes sent to the internet. Files you move go only to your own drive. No account, no ads, no analytics.</p>
+    </div>
+    <div class="reveal">
+      <div class="priv-list">
+        <div class="priv"><b>WINDOWS</b><span>No account, no advertising and no telemetry. Its only network use is moving or backing up files to a drive on your home network, or to a server whose address you typed. A cloud folder is uploaded by the cloud's own app. Every clean-up is recorded only in a history on your own PC.</span></div>
+        <div class="priv"><b>MAC</b><span>The screen listens on 127.0.0.1 only and needs a code that changes each time it starts. It reaches out only to a drive on your home network, or a server whose address you typed, when you move or back up files to it. A cloud folder is uploaded by the cloud's own app.</span></div>
+        <div class="priv"><b>ANDROID APP</b><span>Its only network use is sending files you chose to the place you chose: a drive on your home network, your OneDrive or Dropbox after you sign in (one folder only), or a server you typed. No ads, no analytics, and the app's own data stays out of Android’s cloud backup.</span></div>
+        <div class="priv"><b>WEB APP</b><span>Its security settings let it talk only to the site it was loaded from. Your files are never sent anywhere.</span></div>
+        <div class="priv"><b>THIS PAGE</b><span>Loads nothing from other websites: no web fonts, no trackers, no analytics.</span></div>
+      </div>
+      <p class="priv-links">Privacy policy, one for every app: <a href="android-cleanup/pwa-app/app/privacy.html#windows">Windows</a> · <a href="android-cleanup/pwa-app/app/privacy.html#macos">Mac</a> · <a href="android-cleanup/pwa-app/app/privacy.html#android">Android</a> · <a href="android-cleanup/pwa-app/app/privacy.html#web-app">Web app</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ IT -->
+<section id="it" aria-labelledby="it-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">For IT teams</span>
+      <h2 id="it-title">Ready for company PCs.</h2>
+      <p>ARK Cleanup for Windows comes with Group Policy templates, Intune scripts, an audit trail and a command line, so IT teams can manage it across company PCs.</p>
+    </div>
+    <div class="it-grid">
+      <div class="it-cards">
+        <div class="edition reveal"><b><span>Group Policy</span><span class="tag">ADMX / ADML</span></b><span>Switch off individual rules, cap which cards can be cleaned, exclude folders, run in report-only mode, or always use the Recycle Bin.</span></div>
+        <div class="edition reveal"><b><span>Intune</span><span class="tag">remediation</span></b><span>Detect and remediate scripts that run the safe clean-up for each user, plus a script for system-wide tasks that run as SYSTEM.</span></div>
+        <div class="edition reveal"><b><span>Audit trail</span><span class="tag">JSONL</span></b><span>The result for every path is written to a per-user log, optionally to a shared folder too, and with the MSI also to the Windows Application event log under the source “ARK Cleanup”.</span></div>
+        <div class="edition reveal"><b><span>Least privilege</span><span class="tag">by design</span></b><span>The administrator helper accepts only a task name from a fixed list and finds its own targets. It never receives a path or a command.</span></div>
+        <p class="reveal" style="font-size: 15px; color: var(--muted)">Full details are in <a href="win-cleanup/ENTERPRISE.md">ENTERPRISE.md</a>.</p>
+      </div>
+      <div class="terminal reveal" role="img" aria-label="Command examples">
+        <div class="bar"><span></span><span></span><span></span>&nbsp; PowerShell</div>
+<pre><span class="c"># install silently, for everyone on the PC</span>
+<span class="k">msiexec</span> /i ARK-Cleanup-1.0.0-x64.msi /qn
+
+<span class="c"># what could go, as JSON</span>
+<span class="k">ark-cleanup-cli</span> scan --no-system --json <span class="s">scan.json</span> --top 15
+
+<span class="c"># a dry run of the "Safe to clean" card</span>
+<span class="k">ark-cleanup-cli</span> clean --tier 1 --dry-run
+
+<span class="c"># the policy in force on this PC</span>
+<span class="k">ark-cleanup-cli</span> policy</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ downloads -->
+<section class="alt" id="download" aria-labelledby="download-title">
+  <div class="wrap">
+    <div class="dl-head reveal">
+      <div class="section-head" style="margin: 0">
+        <span class="eyebrow">Download</span>
+        <h2 id="download-title">Pick your device.</h2>
+        <p>Every file below is built from this repository by <code>./build.sh</code>. Check it against its SHA-256 if you like.</p>
+      </div>
+      <p class="dl-meta" id="dlMeta"></p>
+    </div>
+    <div class="missing" id="dlMissing" hidden>
+      <b>No builds here yet.</b> Run <code>./build.sh</code> at the top of the repository, or <code>./build.sh --collect</code> to gather builds made earlier. The files land in <code>dist/</code> and are listed here automatically.
+    </div>
+    <noscript><p class="missing">The download list needs JavaScript. All the files are in the <a href="dist/">dist folder</a>, described in <a href="dist/README.txt">dist/README.txt</a>.</p></noscript>
+    <div class="dl-grid">
+      <div class="dl-col" data-platform="windows">
+        <header>
+          <div class="os"><svg><use href="#os-windows"/></svg><h3>Windows</h3></div>
+          <p>Windows 10 version 2004 or later, x64 or ARM64.</p>
+          <div class="tags"><span class="tag warn" id="sign-windows">preview</span><span class="tag soon">Microsoft Store: coming</span></div>
+        </header>
+        <ul class="dl-list" data-list="windows"><li class="dl-empty">Not built yet.</li></ul>
+        <div class="dl-notes">
+          <details><summary>Installing a preview build</summary>
+            <ul>
+              <li>These builds use a temporary test certificate. If SmartScreen warns you, choose <b>More info → Run anyway</b>.</li>
+              <li>Windows installs the <b>MSIX</b> only after it trusts that certificate. In an administrator prompt, run <code>certutil -addstore TrustedPeople ARK-Cleanup-TEST-signing-certificate.cer</code>.</li>
+              <li>Silent install: <code>msiexec /i ARK-Cleanup-1.0.0-x64.msi /qn</code>.</li>
+            </ul>
+          </details>
+        </div>
+      </div>
+      <div class="dl-col" data-platform="macos">
+        <header>
+          <div class="os"><svg><use href="#os-apple"/></svg><h3>macOS</h3></div>
+          <p>Apple silicon. Nothing else to install.</p>
+          <div class="tags"><span class="tag warn" id="sign-macos">preview</span></div>
+        </header>
+        <ul class="dl-list" data-list="macos"><li class="dl-empty">Not built yet.</li></ul>
+        <div class="dl-notes">
+          <details><summary>Opening it the first time</summary>
+            <ul>
+              <li>Open the disk image and drag <b>ARK Cleanup</b> to Applications.</li>
+              <li>The app isn't notarised yet, so the first time, <b>right-click it → Open</b>. Or run <code>xattr -dr com.apple.quarantine "/Applications/ARK Cleanup.app"</code>.</li>
+              <li>On an Intel Mac, build it yourself with <code>./build.sh macos</code>, or use the Python version below.</li>
+            </ul>
+          </details>
+        </div>
+      </div>
+      <div class="dl-col" data-platform="android">
+        <header>
+          <div class="os"><svg><use href="#os-android"/></svg><h3>Android</h3></div>
+          <p>Android 8.0 or later. The web app needs Chrome 132 or later.</p>
+          <div class="tags"><span class="tag" id="sign-android">signed</span><span class="tag soon">Google Play: coming</span></div>
+        </header>
+        <ul class="dl-list" data-list="android"><li class="dl-empty">Not built yet.</li></ul>
+        <div class="dl-notes">
+          <details><summary>Installing the APK</summary>
+            <ul>
+              <li>Open the APK on the phone. When Android asks, allow your browser or Files app to install apps.</li>
+              <li>Pick the version <b>without All files access</b> if you'd rather grant folders one at a time.</li>
+              <li>The web app zip is for hosting it yourself. Copy what's inside to any HTTPS address.</li>
+            </ul>
+          </details>
+        </div>
+      </div>
+    </div>
+    <div class="dl-extra">
+      <div class="edition reveal"><b><span>Web app, ready to use</span><span class="tag">live</span></b><span>Open <a href="https://ark-cleanup-android.immanuel.co/" rel="noopener">ark-cleanup-android.immanuel.co</a> in Chrome on your phone, then choose <em>Install app</em>.</span></div>
+      <div class="edition reveal"><b><span>Python, on any system</span><span class="tag">3.9+</span></b><span>In <code>mac-cleanup/</code>, run <code>uv tool install .</code>, then <code>ark-cleanup-app</code>. It works on macOS, Linux and Windows.</span></div>
+      <div class="edition reveal"><b><span>Build everything yourself</span><span class="tag">one command</span></b><span>Run <code>./build.sh</code> to build and test every app and collect the files in <code>dist/</code>. Use <code>./build.sh --help</code> for the options.</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ FAQ -->
+<section id="faq" aria-labelledby="faq-title">
+  <div class="wrap">
+    <div class="section-head center reveal">
+      <span class="eyebrow">Questions</span>
+      <h2 id="faq-title">Good to know.</h2>
+    </div>
+    <div class="faq">
+      <details class="reveal"><summary>Will ARK Cleanup delete anything without asking?</summary><p>No. Only the green card has a one-tap “Clean all of this”, and it holds only files your apps rebuild on their own. The other cards open a list where nothing is picked for you. Anything from “Worth a look” needs a tick before the button works. And “Give me a checklist instead” removes nothing at all.</p></details>
+      <details class="reveal"><summary>Can I get things back?</summary><p>On Windows, removed files go to the Recycle Bin, except “Safe to clean” items, which rebuild themselves. On the Mac you choose the Trash or delete now. On Android, removed files go to ARK Cleanup's bin for 30 days (7 to 60, in Settings) and can be put back exactly where they were. A web page has no bin, so the web app removes for good and offers a checklist instead.</p></details>
+      <details class="reveal"><summary>Why doesn't it clean the registry?</summary><p>Because registry cleaners free nothing worth having and can break things. ARK Cleanup also leaves WinSxS to DISM and never touches C:\Windows\Installer or Package Cache. The Insights page explains each of these.</p></details>
+      <details class="reveal"><summary>Why does Windows or macOS warn me when I open the download?</summary><p>These are preview builds. The Windows files are signed with a temporary test certificate and the Mac app isn't notarised yet, so SmartScreen and Gatekeeper don't recognise them. On Windows, choose More info → Run anyway. On the Mac, right-click → Open, just once. The Store and notarised releases are signed with the final certificates.</p></details>
+      <details class="reveal"><summary>Why can't the web app tell how full my phone is?</summary><p>Chrome gives web pages a made-up storage figure, on purpose. So the web app shows how much of what it checked can go. The native app reads the real numbers.</p></details>
+      <details class="reveal"><summary>How does “Similar photos” decide two photos are alike?</summary><p>Each photo is shrunk to a 32 × 32 grey thumbnail and turned into a 64-bit fingerprint of its broad patterns. You choose how many of those bits may differ (1–30%, 10% to start) and, if you like, how close together the photos were taken. Every photo in a group is within that limit of every other one, and the best shot of each group always stays.</p></details>
+      <details class="reveal"><summary>Is the source available?</summary><p>Yes. All three apps, their tests and the one-command build live in <a href="https://github.com/ir-dev/ark-cleanup-backup">github.com/ir-dev/ark-cleanup-backup</a>.</p></details>
+    </div>
+  </div>
+</section>
+
+<div class="cta-band">
+  <div class="wrap reveal">
+    <img src="assets/app-icon.png" width="92" height="92" alt="">
+    <h2>Make room for what matters.</h2>
+    <div class="hero-cta" style="justify-content: center; margin: 0">
+      <a class="btn" href="#download"><svg><use href="#i-download"/></svg>Download ARK Cleanup</a>
+      <a class="btn ghost" href="https://github.com/ir-dev/ark-cleanup-backup"><svg><use href="#i-github"/></svg>View the source</a>
+    </div>
+  </div>
+</div>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand small" href="#main"><span class="mark" aria-hidden="true"></span><span class="wordmark"><b>ARK</b> Cleanup</span></a>
+    <nav aria-label="Footer">
+      <a href="#download">Download</a>
+      <a href="dist/SHA256SUMS.txt">Checksums</a>
+      <a href="android-cleanup/pwa-app/app/privacy.html">Privacy</a>
+      <a href="https://github.com/ir-dev/ark-cleanup-backup">Source</a>
+      <a href="https://immanuel.co">Made by Immanuel R</a>
+    </nav>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-label="Screenshot">
+  <button class="icon-btn" type="button" id="lightboxClose" aria-label="Close">✕</button>
+  <img id="lightboxImg" alt="">
+  <p id="lightboxCap"></p>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

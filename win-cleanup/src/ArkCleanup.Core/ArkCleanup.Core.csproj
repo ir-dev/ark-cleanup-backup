@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The rules, the scanner, the removal guards, policy, audit and the elevation protocol.
+    No Windows API in here: it runs (and is tested) on any OS against a folder that looks like a
+    Windows profile. Windows specifics come in through the interfaces in Platform/.
+  -->
+  <PropertyGroup>
+    <RootNamespace>ARK Cleanup</RootNamespace>
+    <AssemblyName>ArkCleanup.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ArkCleanup.Core.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Moving/FtpTarget.cs: the only network library, used only for drives on the home network (move-spec/SPEC.md). -->
+    <PackageReference Include="FluentFTP" />
+  </ItemGroup>
+</Project>

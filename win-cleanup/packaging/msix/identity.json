@@ -1,0 +1,13 @@
+{
+  "_comment": "MSIX package identity. 'store' must be copied from Partner Center > your app > Product management > Product identity before a Store build (build.ps1 refuses the placeholders). 'enterprise' is for sideloading (Intune, App Installer): its publisher must be exactly the subject of the code-signing certificate.",
+  "store": {
+    "name": "REPLACE-WITH-Package/Identity/Name",
+    "publisher": "CN=REPLACE-WITH-Package/Identity/Publisher",
+    "publisherDisplayName": "Immanuel R"
+  },
+  "enterprise": {
+    "name": "ImmanuelR.ArkCleanup",
+    "publisher": "CN=Immanuel R",
+    "publisherDisplayName": "Immanuel R"
+  }
+}

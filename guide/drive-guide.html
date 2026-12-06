@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Use a drive on your router</title>
+<!-- The set-up video of "Move to a drive" (move-spec/SPEC.md). guide/render.mjs films it frame by frame:
+     window.renderAt(t) draws the picture for t seconds, with no clock of its own, so every render is identical.
+     Colours: brand/tokens.css (ARK Harbour, Harbour Light) only. Captions: steps.json. Nothing loads from other sites.
+     To look at it: python3 -m http.server -d <repo root>, then open /guide/drive-guide.html?t=20 (or ?play). -->
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../brand/tokens.css">
+<style>
+  html, body { margin: 0; background: var(--bg); }
+  #frame { position: relative; width: 1280px; height: 720px; overflow: hidden; background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased; }
+  svg text { font-family: inherit; }
+  #stage { position: absolute; left: 0; top: 0; width: 1280px; height: 500px; }
+  #band { position: absolute; left: 0; top: 500px; width: 1280px; height: 220px; background: var(--card);
+    border-top: 2px solid var(--line); box-sizing: border-box; }
+  #cap { position: absolute; left: 64px; right: 64px; top: 26px; display: flex; gap: 28px; align-items: flex-start; }
+  #num { flex: none; width: 72px; height: 72px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+    font-size: 40px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  #ctitle { font-size: 46px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; }
+  #ctext { margin-top: 10px; font-size: 28px; line-height: 1.32; color: var(--ink-2); }
+  #dots { position: absolute; left: 64px; right: 64px; bottom: 18px; display: flex; gap: 10px; }
+  #dots i { flex: 1; height: 6px; border-radius: 3px; background: var(--soft); }
+  #dots i.on { background: var(--accent); }
+  #dots i.done { background: var(--accent-soft); }
+  .card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; background: var(--bg); }
+  .brand { display: flex; align-items: center; gap: 16px; font-size: 40px; }
+  .brand img { width: 58px; height: 58px; }
+  .wordmark { font-size: 40px; }
+  .big { margin-top: 40px; font-size: 68px; font-weight: 700; letter-spacing: -0.015em; }
+  .sub { margin-top: 18px; font-size: 32px; color: var(--muted); max-width: 980px; line-height: 1.3; }
+  /* SVG paints, from the tokens */
+  .bg { fill: var(--bg); } .bg2 { fill: var(--bg-2); } .cardf { fill: var(--card); } .ink { fill: var(--ink); }
+  .ink2 { fill: var(--ink-2); } .muted { fill: var(--muted); } .soft { fill: var(--soft); } .linef { fill: var(--line); }
+  .acc { fill: var(--accent); } .accink { fill: var(--accent-ink); } .accsoft { fill: var(--accent-soft); }
+  .green { fill: var(--green); } .greensoft { fill: var(--green-soft); } .amber { fill: var(--amber); }
+  .ambersoft { fill: var(--amber-soft); } .fathom { fill: var(--fathom); } .fathomsoft { fill: var(--fathom-soft); }
+  .deep { fill: var(--deep); } .deepink { fill: var(--deep-ink); } .onTone { fill: var(--on-tone); }
+  .s-ink { stroke: var(--ink); } .s-ink2 { stroke: var(--ink-2); } .s-line { stroke: var(--line); } .s-acc { stroke: var(--accent); }
+  .s-muted { stroke: var(--muted); } .s-green { stroke: var(--green); } .s-card { stroke: var(--card); } .s-fathom { stroke: var(--fathom); }
+  .none { fill: none; }
+</style>
+</head>
+<body>
+<div id="frame">
+  <svg id="stage" viewBox="0 0 1280 500" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <defs>
+      <!-- the back of a router, no maker's name or logo -->
+      <g id="routerBack">
+        <rect x="58" y="-110" width="20" height="130" rx="10" class="ink2"/>
+        <rect x="522" y="-110" width="20" height="130" rx="10" class="ink2"/>
+        <rect x="0" y="0" width="600" height="180" rx="30" class="cardf s-ink" stroke-width="4"/>
+        <rect x="60" y="66" width="56" height="44" rx="7" class="soft s-ink2" stroke-width="3"/>
+        <rect x="136" y="66" width="56" height="44" rx="7" class="soft s-ink2" stroke-width="3"/>
+        <rect x="212" y="66" width="56" height="44" rx="7" class="soft s-ink2" stroke-width="3"/>
+        <rect x="288" y="66" width="56" height="44" rx="7" class="soft s-ink2" stroke-width="3"/>
+        <rect x="386" y="74" width="80" height="28" rx="5" class="fathom"/>
+        <rect x="398" y="83" width="56" height="10" rx="2" class="fathomsoft"/>
+        <text x="426" y="138" text-anchor="middle" font-size="22" font-weight="600" class="muted">USB</text>
+        <circle cx="530" cy="88" r="22" class="soft s-ink2" stroke-width="3"/>
+        <circle cx="530" cy="88" r="7" class="ink2"/>
+      </g>
+      <!-- the front of a router -->
+      <g id="routerFront">
+        <rect x="34" y="-70" width="16" height="96" rx="8" class="ink2"/>
+        <rect x="250" y="-70" width="16" height="96" rx="8" class="ink2"/>
+        <rect x="0" y="10" width="300" height="96" rx="24" class="cardf s-ink" stroke-width="4"/>
+        <circle cx="96" cy="58" r="7" class="green"/><circle cx="126" cy="58" r="7" class="green"/>
+        <circle cx="156" cy="58" r="7" class="green"/><circle cx="186" cy="58" r="7" class="soft s-ink2" stroke-width="2"/>
+      </g>
+      <!-- a portable disk -->
+      <g id="disk">
+        <rect x="0" y="0" width="150" height="104" rx="18" class="ink2"/>
+        <rect x="14" y="14" width="122" height="8" rx="4" class="muted"/>
+        <circle id="diskLedShape" cx="126" cy="84" r="7" class="soft"/>
+      </g>
+      <g id="phone">
+        <rect x="0" y="0" width="250" height="460" rx="38" class="deep"/>
+        <rect x="12" y="14" width="226" height="432" rx="28" class="bg"/>
+        <rect x="95" y="24" width="60" height="8" rx="4" class="deep"/>
+      </g>
+      <g id="laptop">
+        <rect x="0" y="0" width="440" height="280" rx="16" class="deep"/>
+        <rect x="14" y="14" width="412" height="252" rx="6" class="cardf"/>
+        <path d="M-44 280 H484 L462 306 H-22 Z" class="ink2"/>
+        <rect x="180" y="280" width="80" height="8" rx="4" class="muted"/>
+      </g>
+      <g id="wifi">
+        <path d="M-60 0 A85 85 0 0 1 60 0" class="none s-acc" stroke-width="10" stroke-linecap="round"/>
+        <path d="M-36 24 A50 50 0 0 1 36 24" class="none s-acc" stroke-width="10" stroke-linecap="round"/>
+        <circle cx="0" cy="46" r="9" class="acc"/>
+      </g>
+      <g id="check"><path d="M-9 0 L-3 7 L10 -7" class="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <path id="pointer" d="M0 0 L0 38 L10 29 L18 46 L26 42 L18 26 L31 26 Z" class="ink s-card" stroke-width="3" stroke-linejoin="round"/>
+      <g id="fileIcon">
+        <path d="M0 0 H34 L48 14 V62 H0 Z" class="cardf s-ink2" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M34 0 V14 H48" class="none s-ink2" stroke-width="3" stroke-linejoin="round"/>
+        <rect x="9" y="30" width="30" height="5" rx="2" class="muted"/><rect x="9" y="42" width="22" height="5" rx="2" class="muted"/>
+      </g>
+    </defs>
+
+    <!-- 1 · find the port -->
+    <g id="s1">
+      <g id="s1router"><use href="#routerBack"/></g>
+      <circle id="s1ring" class="none s-fathom" stroke-width="6"/>
+      <g id="s1arrow"><path d="M0 0 L0 -80" class="none s-ink" stroke-width="7" stroke-linecap="round"/>
+        <path d="M-20 -20 L0 0 L20 -20" class="none s-ink" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g id="s1pill"><rect x="0" y="0" width="300" height="52" rx="26" class="fathomsoft"/>
+        <text x="150" y="35" text-anchor="middle" font-size="25" font-weight="600" class="fathom">Blue port: USB 3</text></g>
+    </g>
+
+    <!-- 2 · plug in the drive -->
+    <g id="s2">
+      <g transform="translate(140 210)"><use href="#routerBack"/></g>
+      <path id="s2cable" d="M880 380 C 780 380, 660 298, 600 298" class="none s-ink" stroke-width="10" stroke-linecap="round"/>
+      <g id="s2plug"><rect x="-26" y="-14" width="52" height="28" rx="5" class="ink"/></g>
+      <g id="s2disk" transform="translate(880 320)"><use href="#disk"/><circle id="s2led" cx="126" cy="84" r="7" class="green"/></g>
+      <g id="s2power">
+        <path id="s2pcable" d="M1030 390 C 1080 420, 1110 440, 1150 440" class="none s-ink2" stroke-width="8" stroke-linecap="round"/>
+        <g transform="translate(1150 412)"><rect x="0" y="0" width="56" height="56" rx="12" class="soft s-ink2" stroke-width="3"/>
+          <rect x="18" y="16" width="6" height="16" rx="2" class="ink2"/><rect x="32" y="16" width="6" height="16" rx="2" class="ink2"/></g>
+        <g transform="translate(905 150)"><rect x="0" y="0" width="330" height="96" rx="20" class="cardf s-line" stroke-width="2"/>
+          <text x="22" y="40" font-size="25" font-weight="700" class="ink">Big hard disk?</text>
+          <text x="22" y="74" font-size="23" class="ink2">Give it its own power.</text></g>
+      </g>
+    </g>
+
+    <!-- 3 · switch on sharing -->
+    <g id="s3">
+      <g transform="translate(220 90)"><use href="#laptop"/>
+        <rect x="14" y="14" width="412" height="52" class="soft"/>
+        <text x="36" y="49" font-size="24" font-weight="700" class="ink">Router settings</text>
+        <text x="36" y="110" font-size="24" class="ink2">Wi-Fi</text>
+        <rect x="320" y="86" width="76" height="40" rx="20" class="acc"/><circle cx="376" cy="106" r="15" class="accink"/>
+        <rect x="36" y="140" width="368" height="2" class="linef"/>
+        <text x="36" y="184" font-size="26" font-weight="700" class="ink">USB sharing</text>
+        <text x="36" y="216" font-size="19" class="muted">Also called File sharing</text>
+        <rect id="s3track" x="320" y="162" width="76" height="40" rx="20" class="soft"/>
+        <circle id="s3knob" cx="340" cy="182" r="15" class="cardf s-line" stroke-width="2"/>
+      </g>
+      <g id="s3on" transform="translate(220 90)"><rect x="296" y="212" width="124" height="36" rx="18" class="greensoft"/>
+        <text x="358" y="237" text-anchor="middle" font-size="21" font-weight="700" class="green">Sharing on</text></g>
+      <use id="s3ptr" href="#pointer"/>
+      <g transform="translate(830 230)"><use href="#routerFront"/></g>
+      <path d="M1060 330 C 1080 380, 1090 400, 1110 400" class="none s-ink" stroke-width="8" stroke-linecap="round"/>
+      <g transform="translate(1040 380) scale(0.8)"><use href="#disk"/></g>
+      <circle id="s3led" cx="1141" cy="447" r="7" class="green"/>
+    </g>
+
+    <!-- 4 · same Wi-Fi, Find my drive -->
+    <g id="s4">
+      <g transform="translate(490 150)"><use href="#routerFront"/></g>
+      <g id="s4waves" transform="translate(640 95)"><use href="#wifi"/></g>
+      <g transform="translate(130 25)"><use href="#phone"/>
+        <image href="../brand/mark.svg" x="30" y="52" width="34" height="34"/>
+        <text x="72" y="78" font-size="21"><tspan font-weight="800" letter-spacing="0.8" class="acc">ARK</tspan><tspan font-weight="700" class="ink"> Cleanup</tspan></text>
+        <g transform="translate(214 40) scale(0.15)"><use href="#wifi"/></g>
+        <text x="30" y="128" font-size="17" class="muted">Where should they go?</text>
+        <rect id="s4btn" x="30" y="148" width="190" height="56" rx="14" class="acc"/>
+        <text x="125" y="184" text-anchor="middle" font-size="21" font-weight="700" class="accink">Find my drive</text>
+        <circle id="s4ripple" cx="125" cy="176" class="accsoft"/>
+        <text id="s4looking" x="125" y="246" text-anchor="middle" font-size="16" class="muted"><tspan x="125">Looking on your</tspan><tspan x="125" dy="21">home network…</tspan></text>
+        <g id="s4found"><rect x="24" y="226" width="202" height="76" rx="16" class="cardf s-line" stroke-width="2"/>
+          <circle cx="50" cy="264" r="9" class="green"/>
+          <text x="70" y="258" font-size="19" font-weight="700" class="ink">Router drive</text>
+          <text x="70" y="283" font-size="16" class="green">Found</text></g>
+      </g>
+      <g transform="translate(835 178) scale(0.85)"><use href="#laptop"/>
+        <g transform="translate(220 112)"><use href="#wifi"/></g></g>
+      <g id="s4tag2" transform="translate(907 130)"><rect x="0" y="0" width="230" height="30" rx="15" class="accsoft"/>
+        <text x="115" y="21" text-anchor="middle" font-size="18" font-weight="700" class="acc">Home Wi-Fi</text></g>
+      <g transform="translate(525 330)"><rect x="0" y="0" width="230" height="30" rx="15" class="accsoft"/>
+        <text x="115" y="21" text-anchor="middle" font-size="18" font-weight="700" class="acc">Home Wi-Fi</text></g>
+    </g>
+
+    <!-- 5 · sign in -->
+    <g id="s5">
+      <rect x="390" y="30" width="500" height="440" rx="22" class="cardf s-line" stroke-width="2"/>
+      <text x="426" y="86" font-size="30" font-weight="700" class="ink">Sign in to Router drive</text>
+      <text x="426" y="134" font-size="19" class="muted">User name</text>
+      <rect x="426" y="146" width="428" height="54" rx="12" class="bg s-line" stroke-width="2"/>
+      <text id="s5user" x="446" y="182" font-size="23" class="ink"></text>
+      <text x="426" y="236" font-size="19" class="muted">Password</text>
+      <rect x="426" y="248" width="428" height="54" rx="12" class="bg s-line" stroke-width="2"/>
+      <text id="s5pass" x="446" y="285" font-size="26" letter-spacing="3" class="ink"></text>
+      <g id="s5badge"><rect x="426" y="318" width="300" height="40" rx="20" class="ambersoft"/>
+        <text x="576" y="345" text-anchor="middle" font-size="20" font-weight="700" class="amber">Not your Wi-Fi password</text></g>
+      <text x="446" y="425" font-size="21" font-weight="600" class="acc">Try as guest</text>
+      <rect id="s5btn" x="684" y="384" width="170" height="60" rx="14" class="acc"/>
+      <text x="769" y="422" text-anchor="middle" font-size="23" font-weight="700" class="accink">Sign in</text>
+      <circle id="s5ripple" cx="769" cy="414" class="accsoft"/>
+      <g id="s5done"><circle cx="1000" cy="250" r="54" class="greensoft"/>
+        <use href="#check" class="s-green" transform="translate(1000 250) scale(3.2)"/>
+        <text x="1000" y="345" text-anchor="middle" font-size="26" font-weight="700" class="green">Signed in</text></g>
+    </g>
+
+    <!-- 6 · choose files, Move to a drive -->
+    <g id="s6">
+      <g transform="translate(120 25)"><use href="#phone"/>
+        <text x="28" y="76" font-size="21" font-weight="700" class="ink">Worth a look</text>
+        <g id="s6rows"></g>
+        <rect x="24" y="372" width="202" height="56" rx="14" class="acc"/>
+        <text x="125" y="407" text-anchor="middle" font-size="20" font-weight="700" class="accink">Move to a drive</text>
+        <circle id="s6ripple" cx="125" cy="400" class="accsoft"/>
+      </g>
+      <g transform="translate(830 170)"><use href="#routerFront"/></g>
+      <path d="M1060 270 C 1080 320, 1090 340, 1110 340" class="none s-ink" stroke-width="8" stroke-linecap="round"/>
+      <g transform="translate(1040 320) scale(0.8)"><use href="#disk"/></g>
+      <circle id="s6led" cx="1141" cy="387" r="7" class="green"/>
+      <g id="s6fly"></g>
+      <g id="s6free"><rect x="420" y="410" width="420" height="58" rx="29" class="greensoft"/>
+        <text x="630" y="448" text-anchor="middle" font-size="26" font-weight="700" class="green">4.3 GB free again</text></g>
+    </g>
+  </svg>
+
+  <div id="band"><div id="cap"><div id="num">1</div><div><div id="ctitle"></div><div id="ctext"></div></div></div>
+    <div id="dots"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+
+  <div class="card" id="titleCard">
+    <div class="brand"><img src="../brand/mark.svg" alt=""><span class="wordmark"><b>ARK</b> Cleanup</span></div>
+    <div class="big" id="tTitle"></div>
+    <div class="sub" id="tIntro"></div>
+  </div>
+  <div class="card" id="endCard">
+    <div class="brand"><img src="../brand/mark.svg" alt=""><span class="wordmark"><b>ARK</b> Cleanup</span></div>
+    <div class="big" id="eTitle"></div>
+    <div class="sub" id="eText"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// Timeline, in seconds. Each step scene runs [start, end); captions follow the scene.
+const SCENES = [
+  { id: "title", a: 0, b: 5 },
+  { id: "s1", a: 5, b: 15.5 },
+  { id: "s2", a: 15.5, b: 27 },
+  { id: "s3", a: 27, b: 38.5 },
+  { id: "s4", a: 38.5, b: 50 },
+  { id: "s5", a: 50, b: 61 },
+  { id: "s6", a: 61, b: 73.5 },
+  { id: "end", a: 73.5, b: 78 },
+];
+const DURATION = 78;
+const FADE = 0.45;
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const ease = (x) => { x = clamp(x); return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+const ep = (t, a, b) => ease(prog(t, a, b));
+const mix = (a, b, u) => a + (b - a) * u;
+const at = (el, attrs) => { for (const k in attrs) el.setAttribute(k, attrs[k]); };
+const op = (el, o) => { el.style.opacity = String(clamp(o)); };
+const move = (el, x, y, s = 1) => el.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${s.toFixed(4)})`);
+const fadeIn = (t, a, d = 0.5) => ep(t, a, a + d);
+// a ring that grows and fades, again and again, starting at t0
+const pulse = (t, t0, period) => (t < t0 ? -1 : ((t - t0) % period) / period);
+let STEPS = null;
+
+const FILES = [
+  { name: "Holiday video.mp4", size: "2.1 GB" },
+  { name: "Old backup.zip", size: "1.4 GB" },
+  { name: "Concert.mov", size: "0.8 GB" },
+];
+
+function buildRows() {
+  const NS = "http://www.w3.org/2000/svg";
+  const rows = $("s6rows"), fly = $("s6fly");
+  FILES.forEach((f, i) => {
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("transform", `translate(24 ${100 + i * 86})`);
+    g.innerHTML = `<rect x="0" y="0" width="202" height="74" rx="14" class="cardf s-line" stroke-width="2"/>
+      <rect id="cb${i}" x="12" y="24" width="26" height="26" rx="7" class="cardf s-ink2" stroke-width="2"/>
+      <use id="ck${i}" href="#check" class="s-card" transform="translate(25 37)" style="stroke: var(--accent-ink)"/>
+      <text x="48" y="32" font-size="15" font-weight="700" class="ink">${f.name}</text>
+      <text id="st${i}" x="48" y="56" font-size="15" class="muted">${f.size}</text>
+      <use id="mv${i}" href="#check" class="s-green" transform="translate(186 50) scale(0.9)"/>`;
+    rows.appendChild(g);
+    const ic = document.createElementNS(NS, "g");
+    ic.setAttribute("id", "fl" + i);
+    ic.innerHTML = `<use href="#fileIcon" transform="translate(-24 -31)"/>`;
+    fly.appendChild(ic);
+  });
+}
+
+function setCaption(i, t, a, b) {
+  const s = STEPS.steps[i];
+  $("num").textContent = String(i + 1);
+  $("ctitle").textContent = s.title;
+  $("ctext").textContent = s.text;
+  op($("cap"), Math.min(fadeIn(t, a, FADE), 1 - ep(t, b - FADE, b)));
+  document.querySelectorAll("#dots i").forEach((d, k) => { d.className = k < i ? "done" : (k === i ? "on" : ""); });
+}
+
+function scene1(t) {
+  move($("s1router"), 340, mix(260, 200, ep(t, 0, 1.2)));
+  op($("s1router"), fadeIn(t, 0, 0.8));
+  const cx = 340 + 426, cy = 200 + 88;
+  const p = pulse(t, 1.6, 1.6);
+  at($("s1ring"), { cx, cy, r: p < 0 ? 0 : mix(46, 96, p) });
+  op($("s1ring"), p < 0 ? 0 : 1 - p);
+  move($("s1arrow"), cx, mix(cy - 170, cy - 40, ep(t, 2.2, 3.2)));
+  op($("s1arrow"), fadeIn(t, 2.2));
+  move($("s1pill"), cx - 150, mix(70, 60, ep(t, 4, 4.8)) - 60);
+  op($("s1pill"), fadeIn(t, 4));
+}
+
+function scene2(t) {
+  // the cable draws from the disk to the router's USB port, then the disk's light comes on
+  const cable = $("s2cable");
+  const len = cable.getTotalLength();
+  const u = ep(t, 1.0, 3.6);
+  at(cable, { "stroke-dasharray": `${len} ${len}`, "stroke-dashoffset": String(len * (1 - u)) });
+  const pt = cable.getPointAtLength(len * u);
+  move($("s2plug"), pt.x, pt.y);
+  op($("s2plug"), u > 0 && u < 0.999 ? 1 : 0);
+  op($("s2disk"), fadeIn(t, 0.2));
+  op($("s2led"), t > 3.8 ? 0.55 + 0.45 * Math.sin((t - 3.8) * 6) : 0);
+  op($("s2power"), fadeIn(t, 5.0, 0.7));
+  const pc = $("s2pcable"), pl = pc.getTotalLength(), pu = ep(t, 5.4, 6.6);
+  at(pc, { "stroke-dasharray": `${pl} ${pl}`, "stroke-dashoffset": String(pl * (1 - pu)) });
+}
+
+function scene3(t) {
+  // the pointer goes to the USB sharing switch and turns it on
+  const sx = 220 + 358, sy = 90 + 186;
+  const go = ep(t, 1.0, 2.8);
+  move($("s3ptr"), mix(760, sx, go), mix(430, sy, go), 1.25);
+  op($("s3ptr"), fadeIn(t, 0.8) * (1 - ep(t, 3.9, 4.4)));
+  const on = ep(t, 3.2, 3.7);
+  at($("s3knob"), { cx: String(mix(340, 376, on)), cy: "182" });
+  $("s3knob").setAttribute("class", on > 0.5 ? "accink" : "cardf s-line");
+  $("s3track").setAttribute("class", on > 0.5 ? "acc" : "soft");
+  op($("s3on"), fadeIn(t, 3.9));
+  op($("s3led"), t > 4 ? 0.55 + 0.45 * Math.sin((t - 4) * 6) : 0.15);
+}
+
+function scene4(t) {
+  const w = 0.5 + 0.5 * Math.sin(t * 3.2);
+  op($("s4waves"), 0.55 + 0.45 * w);
+  const tap = 3.6;
+  const r = t < tap ? -1 : prog(t, tap, tap + 0.7);
+  at($("s4ripple"), { r: r < 0 ? 0 : mix(10, 110, r) });
+  op($("s4ripple"), r < 0 ? 0 : 0.85 * (1 - r));
+  op($("s4btn"), 1);
+  op($("s4looking"), fadeIn(t, tap + 0.3, 0.3) * (1 - ep(t, 6.6, 6.9)));
+  op($("s4found"), fadeIn(t, 6.9, 0.5));
+}
+
+function scene5(t) {
+  const user = "family";
+  const nu = Math.floor(clamp(prog(t, 1.2, 2.6)) * user.length);
+  $("s5user").textContent = user.slice(0, nu) + (t > 1 && t < 2.9 && Math.floor(t * 2.5) % 2 === 0 ? "|" : "");
+  const np = Math.floor(clamp(prog(t, 3.0, 4.6)) * 10);
+  $("s5pass").textContent = "•".repeat(np);
+  op($("s5badge"), fadeIn(t, 3.4));
+  const tap = 6.0;
+  const r = t < tap ? -1 : prog(t, tap, tap + 0.7);
+  at($("s5ripple"), { r: r < 0 ? 0 : mix(10, 100, r) });
+  op($("s5ripple"), r < 0 ? 0 : 0.85 * (1 - r));
+  op($("s5done"), fadeIn(t, 6.9));
+}
+
+function scene6(t) {
+  FILES.forEach((f, i) => {
+    const c = t > 0.9 + i * 0.45;
+    $("cb" + i).setAttribute("class", c ? "acc" : "cardf s-ink2");
+    op($("ck" + i), c ? 1 : 0);
+  });
+  const tap = 3.0;
+  const r = t < tap ? -1 : prog(t, tap, tap + 0.7);
+  at($("s6ripple"), { r: r < 0 ? 0 : mix(10, 110, r) });
+  op($("s6ripple"), r < 0 ? 0 : 0.85 * (1 - r));
+  // each file flies from its row on the phone to the disk; its row then says "Moved"
+  const x1 = 1100, y1 = 380;
+  FILES.forEach((f, i) => {
+    const a = 3.6 + i * 1.1, b = a + 1.5;
+    const u = ep(t, a, b);
+    const x0 = 120 + 24 + 140, y0 = 25 + 100 + i * 86 + 37;
+    const cx = (x0 + x1) / 2, cy = Math.min(y0, y1) - 230;
+    const x = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx + u * u * x1;
+    const y = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * cy + u * u * y1;
+    const el = $("fl" + i);
+    move(el, x, y, mix(0.9, 0.55, u));
+    op(el, t >= a && t < b ? Math.min(1, prog(t, a, a + 0.2) * 5) * (1 - prog(t, b - 0.15, b)) : 0);
+    const done = t >= b;
+    $("st" + i).textContent = done ? "Moved" : (t >= a ? "Copying…" : f.size);
+    $("st" + i).setAttribute("class", done ? "green" : "muted");
+    op($("mv" + i), done ? 1 : 0);
+  });
+  op($("s6led"), t > 3.6 && t < 8.4 ? 0.3 + 0.7 * (Math.floor(t * 6) % 2) : 1);
+  op($("s6free"), fadeIn(t, 8.6, 0.6));
+}
+
+const DRAW = { s1: scene1, s2: scene2, s3: scene3, s4: scene4, s5: scene5, s6: scene6 };
+
+window.renderAt = function renderAt(t) {
+  t = clamp(t, 0, DURATION - 1e-6);
+  for (const s of SCENES) {
+    const el = $(s.id === "title" ? "titleCard" : s.id === "end" ? "endCard" : s.id);
+    const live = t >= s.a - FADE && t < s.b + FADE;
+    const first = s.a === 0, last = s.b === DURATION;
+    const o = live ? Math.min(first ? 1 : fadeIn(t, s.a, FADE), last ? 1 : 1 - ep(t, s.b - FADE, s.b)) : 0;
+    if (s.id === "title" || s.id === "end") { el.style.opacity = String(o); el.style.display = o > 0 ? "flex" : "none"; continue; }
+    el.style.display = o > 0 ? "" : "none";
+    op(el, o);
+    if (o > 0) DRAW[s.id](t - s.a);
+  }
+  // the caption band shows during the six steps
+  const k = SCENES.findIndex((s) => s.id.startsWith("s") && t >= s.a && t < s.b);
+  const steps = SCENES.filter((s) => s.id.startsWith("s"));
+  $("band").style.display = t >= steps[0].a - FADE && t < steps[steps.length - 1].b + FADE ? "" : "none";
+  op($("cap"), 0);
+  if (k > 0) setCaption(k - 1, t, SCENES[k].a, SCENES[k].b);
+};
+window.DURATION = DURATION;
+
+window.ready = (async () => {
+  STEPS = window.__steps || await (await fetch("steps.json", { cache: "no-store" })).json();
+  $("tTitle").textContent = STEPS.title;
+  $("tIntro").textContent = STEPS.intro;
+  $("eTitle").textContent = STEPS.end.title;
+  $("eText").textContent = STEPS.end.text;
+  buildRows();
+  await document.fonts.ready;
+  await Promise.all([...document.images].map((im) => im.decode().catch(() => {})));
+  const q = new URLSearchParams(location.search);
+  if (q.has("play")) { const t0 = performance.now(); const loop = () => { renderAt(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); }; loop(); }
+  else renderAt(parseFloat(q.get("t") || "0"));
+  return true;
+})();
+</script>
+</body>
+</html>

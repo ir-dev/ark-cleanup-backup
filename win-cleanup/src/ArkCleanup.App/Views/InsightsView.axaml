@@ -1,0 +1,121 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ArkCleanup.App.ViewModels"
+             xmlns:sys="using:System"
+             x:Class="ArkCleanup.App.Views.InsightsView"
+             x:DataType="vm:InsightsPageViewModel">
+  <StackPanel Spacing="16">
+    <StackPanel Spacing="6">
+      <TextBlock Classes="h1" Text="Insights" />
+      <TextBlock Classes="muted wrap" Text="{Binding ScanInfo}" />
+    </StackPanel>
+
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="h2" Text="Drives" />
+        <ItemsControl ItemsSource="{Binding Volumes}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:VolumeViewModel">
+              <StackPanel Spacing="4" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="h3" Text="{Binding Name}" />
+                  <TextBlock Grid.Column="1" Classes="muted small" Text="{Binding UsedText}" />
+                </Grid>
+                <ProgressBar Classes="meter" Classes.full="{Binding IsFull}" Minimum="0" Maximum="100" Value="{Binding Percent}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <Grid ColumnDefinitions="*,*">
+      <Border Classes="card" Margin="0,0,8,0">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="What takes the space" />
+          <TextBlock Classes="muted small wrap" Text="Everything in your own folders, by kind of file (app data not included)." />
+          <ItemsControl ItemsSource="{Binding Kinds}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BarViewModel">
+                <StackPanel Spacing="3" Margin="0,0,0,10">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Label}" />
+                    <TextBlock Grid.Column="1" Classes="muted small" Text="{Binding SizeText}" />
+                  </Grid>
+                  <ProgressBar Classes="meter" Minimum="0" Maximum="100" Value="{Binding Width}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Classes="card" Margin="8,0,0,0">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Biggest folders" />
+          <TextBlock Classes="muted small wrap" Text="The largest folders directly in your user folder." />
+          <ItemsControl ItemsSource="{Binding Folders}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BarViewModel">
+                <StackPanel Spacing="3" Margin="0,0,0,10">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Classes="muted small" Text="{Binding SizeText}" />
+                  </Grid>
+                  <ProgressBar Classes="meter" Minimum="0" Maximum="100" Value="{Binding Width}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <Border Classes="card" Padding="0" IsVisible="{Binding HasAdvice}">
+      <StackPanel>
+        <TextBlock Classes="h2" Text="Worth knowing" Margin="20,16,20,10" />
+        <ItemsControl ItemsSource="{Binding Advice}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:AdviceViewModel">
+              <Border Classes="row">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="3">
+                    <TextBlock Classes="h3" Text="{Binding Title}" />
+                    <TextBlock Classes="muted small" Text="{Binding Owner}" />
+                    <TextBlock Classes="wrap small" Text="{Binding What}" />
+                    <ItemsControl ItemsSource="{Binding Evidence}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="sys:String"><TextBlock Classes="evidence" Text="{Binding}" MaxWidth="660" HorizontalAlignment="Left" /></DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Classes="small wrap" Foreground="{DynamicResource MutedBrush}" FontStyle="Italic" Text="{Binding After}" />
+                    <TextBlock Classes="small" Foreground="{DynamicResource AccentBrush}" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="8" Margin="20,0,0,0" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" HorizontalAlignment="Right" IsVisible="{Binding HasSize}" />
+                    <Button Classes="ghost" Content="{Binding ActionLabel}" IsVisible="{Binding HasAction}" Command="{Binding ActCommand}" HorizontalAlignment="Right" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="h2" Text="What ARK Cleanup leaves alone, and why" />
+        <ItemsControl ItemsSource="{Binding LeftAlone}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:LeftAloneItem">
+              <StackPanel Spacing="2" Margin="0,0,0,10">
+                <TextBlock Classes="h3" Text="{Binding Title}" />
+                <TextBlock Classes="muted small wrap" Text="{Binding Why}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

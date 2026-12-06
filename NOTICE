@@ -1,0 +1,11 @@
+ARK Cleanup
+Copyright 2026 Immanuel R (https://immanuel.co)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The name "ARK Cleanup", the ARK mark, the wordmark, the app icons and the store graphics are not
+licensed under the Apache License; see TRADEMARKS.md.
+
+The apps include open-source libraries under their own licences (MIT, BSD, Apache 2.0, PSF and
+the SIL Open Font License). The Android app lists them in
+android-cleanup/android-app/app/src/main/res/raw/third_party_notices.txt.

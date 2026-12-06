@@ -1,0 +1,91 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ArkCleanup.App.ViewModels"
+             xmlns:sys="using:System"
+             x:Class="ArkCleanup.App.Views.AppsView"
+             x:DataType="vm:AppsPageViewModel">
+  <UserControl.DataTemplates>
+    <DataTemplate x:DataType="vm:AdviceViewModel">
+      <Border Classes="row">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="h3" Text="{Binding Title}" />
+            <TextBlock Classes="wrap small" Text="{Binding What}" />
+            <ItemsControl ItemsSource="{Binding Evidence}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="sys:String"><TextBlock Classes="evidence" Text="{Binding}" MaxWidth="660" HorizontalAlignment="Left" /></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="small wrap" Foreground="{DynamicResource MutedBrush}" FontStyle="Italic" Text="{Binding After}" />
+            <TextBlock Classes="small" Foreground="{DynamicResource AccentBrush}" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="8" Margin="20,0,0,0" HorizontalAlignment="Right">
+            <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" FontSize="16" HorizontalAlignment="Right" />
+            <Button Classes="ghost" HorizontalAlignment="Right" Content="{Binding ActionLabel}" IsVisible="{Binding HasAction}" Command="{Binding ActCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <StackPanel Spacing="16">
+    <StackPanel Spacing="6">
+      <TextBlock Classes="h1" Text="Apps" />
+      <TextBlock Classes="muted wrap" Text="Apps you have not opened in a long time, games you no longer play, and what starts every time you sign in. ARK Cleanup never uninstalls by itself: each app's own uninstaller does it." />
+    </StackPanel>
+
+    <Border Classes="card tier t3" Padding="0">
+      <StackPanel>
+        <StackPanel Margin="20,16,20,12" Spacing="2">
+          <TextBlock Classes="h2" Text="Not opened in a long time" />
+          <TextBlock Classes="muted small" Text="{Binding UnusedTotal}" />
+        </StackPanel>
+        <TextBlock Classes="muted wrap" Margin="20,0,20,16" IsVisible="{Binding !HasUnused}"
+                   Text="No large app looks unused. ARK Cleanup only says so when Windows' own record of what you open shows it." />
+        <ItemsControl ItemsSource="{Binding Unused}" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card tier t3" Padding="0" IsVisible="{Binding HasGames}">
+      <StackPanel>
+        <StackPanel Margin="20,16,20,12" Spacing="2">
+          <TextBlock Classes="h2" Text="Games" />
+          <TextBlock Classes="muted small" Text="{Binding GamesTotal}" />
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding Games}" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card" Padding="0">
+      <StackPanel>
+        <Grid ColumnDefinitions="*,Auto" Margin="20,16,20,12">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="h2" Text="Starts with Windows" />
+            <TextBlock Classes="muted small wrap" Text="Switching an app off here works like Task Manager: nothing is deleted and you can switch it back on. It frees no disk space; it can shorten the wait after you sign in." />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="ghost" VerticalAlignment="Top" Margin="16,0,0,0" Content="Open in Settings" Command="{Binding OpenStartupSettingsCommand}" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Startup}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:StartupViewModel">
+              <Border Classes="row">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="h3" Text="{Binding Name}" />
+                    <TextBlock Classes="muted small" Text="{Binding Publisher}" />
+                    <TextBlock Classes="mono" Text="{Binding Command}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Command}" />
+                    <TextBlock Classes="muted small" Text="{Binding WhyNot}" IsVisible="{Binding HasWhyNot}" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled}" IsEnabled="{Binding CanToggle}" OnContent="On" OffContent="Off" VerticalAlignment="Center"
+                                AutomationProperties.Name="{Binding Name}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <Button Classes="link" Content="Open Installed apps in Windows Settings" Command="{Binding OpenInstalledAppsCommand}" HorizontalAlignment="Left" />
+  </StackPanel>
+</UserControl>

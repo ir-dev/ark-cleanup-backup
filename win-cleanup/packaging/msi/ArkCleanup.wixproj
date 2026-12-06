@@ -1,0 +1,15 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    WiX 5 is MS-RL licensed with no maintenance fee or EULA step. WiX 6/7 add the Open Source Maintenance Fee
+    (v7 also needs `-acceptEula wix7`); moving up is a licensing decision, see RELEASE.md.
+    Windows only (it drives the Windows Installer engine). Called by packaging/build.ps1.
+  -->
+  <PropertyGroup>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">0.0.0</ProductVersion>
+    <OutputName>ARK-Cleanup-$(ProductVersion)-$(Platform)</OutputName>
+    <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishDir)</DefineConstants>
+    <!-- The repository-wide props target .NET and turn analyzer warnings into errors; neither applies to an installer. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

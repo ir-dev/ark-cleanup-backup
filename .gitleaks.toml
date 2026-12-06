@@ -1,0 +1,66 @@
+# Secret and personal-data scanning for this public repository.
+#
+#   gitleaks dir . --config .gitleaks.toml          the working tree
+#   gitleaks git . --config .gitleaks.toml          every commit
+#
+# Enforced by .github/hooks/pre-commit (enable once per clone: git config core.hooksPath .github/hooks) and by
+# .github/workflows/secret-scan.yml on every push and pull request. gitleaks' own rules run too; the rules below add
+# the shapes those miss: credentials written as a note, real home-folder and company-cloud paths, and personal
+# e-mail addresses. A finding is never "fixed" by adding it to an allowlist: take the value out and rotate it.
+
+title = "ARK Cleanup"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "credential-pair-note"
+description = "A user name and password written as a note, 'name / password' alone on a line"
+regex = '''(?m)^[ \t>*-]*[A-Za-z0-9._@+-]{3,}[ \t]+/[ \t]+[^\s/]{4,}[ \t]*$'''
+keywords = ["/"]
+
+[[rules]]
+id = "credential-in-prose"
+description = "A password, passphrase or PIN written out after its name, as in 'password: hunter22'"
+regex = '''(?i)\b(?:password|passwd|passphrase|pwd|pin)\b[ \t]*(?:is|:|=)[ \t]*["'`]?([A-Za-z0-9!#%&*+,.;?@^_~-]{4,})'''
+secretGroup = 1
+keywords = ["password", "passwd", "passphrase", "pwd", "pin"]
+path = '''(?i)\.(md|txt|html?|rst|csv|ini|cfg|conf|properties|ya?ml|toml|json)$'''
+
+[[rules.allowlists]]
+description = "Placeholders and the documented throwaway passwords of the local test rig (move-spec/test-drive)"
+regexTarget = "match"
+regexes = ['''(?i)(\.\.\.|…|<[^>]*>|\$\{?[A-Z_]+|\*{3,}|ark-test-1|not-the-password|example|changeme|your-|placeholder)''']
+
+[[rules]]
+id = "personal-home-path"
+description = "A real home folder with a dotted account name (/Users/first.last, C:\\Users\\first.last)"
+regex = '''(?i)(?:/Users/|/home/|[A-Z]:\\{1,2}Users\\{1,2})[A-Za-z0-9-]+\.[A-Za-z0-9-]+'''
+keywords = ["users", "home"]
+
+[[rules]]
+id = "company-cloud-path"
+description = "A synced folder that names a company tenant, such as OneDrive-<Company>"
+regex = '''(?:OneDrive|ONEDRIVE|SharePoint|Dropbox)(?:-| - | \()[A-Z][A-Za-z0-9&.]{2,}'''
+keywords = ["onedrive", "sharepoint", "dropbox"]
+
+[[rules.allowlists]]
+description = "Generic names: OneDrive - Personal, the Dropbox-API-Arg header, OneDrive (Microsoft), example tenants"
+regexTarget = "match"
+regexes = ['''(?i)(OneDrive|Dropbox|SharePoint)(-| - | \()(Personal|Business|Consumer|Commercial|Test|API|Microsoft|Contoso|Fabrikam|Example)''']
+
+[[rules]]
+id = "personal-email"
+description = "An e-mail address that is not an example one"
+regex = '''\b[A-Za-z][A-Za-z0-9._%+-]{1,63}@[A-Za-z0-9-]{2,}(?:\.[A-Za-z0-9-]+)*\.(?:com|org|net|co|io|de|uk|in|ai|dev|app|me|info|biz|eu|us|ca|au|nl|fr|ch|at|be|se|no|dk|fi|es|it|pl|jp|cn|sg|ae|edu|gov|mail)\b'''
+keywords = ["@"]
+
+[[rules.allowlists]]
+description = "Example and test domains, and code that only looks like an address"
+regexTarget = "match"
+regexes = ['''(?i)@(example\.(com|org|net)|[a-z0-9-]+\.example(\.com)?|x\.(org|com)|contoso\.com|test|localhost)\b''', '''(?i)@(2x|3x)\.png$''', '''(?i)\.ost$''']
+
+[[allowlists]]
+description = "Known non-secrets: Avalonia resource keys (x:Key=\"Tier1Soft\" and the like)"
+regexTarget = "line"
+regexes = ['''x:Key="Tier[0-9][A-Za-z]+"''']

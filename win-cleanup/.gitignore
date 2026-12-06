@@ -1,0 +1,10 @@
+# build output (bin/ and obj/ are already ignored by the repository root .gitignore)
+dist/
+out/
+artifacts/
+TestResults/
+.shots/
+*.pfx
+*.p12
+signing.local.json
+packaging/msix/identity.store.local.json

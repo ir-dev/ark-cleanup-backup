@@ -1,0 +1,267 @@
+# Release: builds ARK Cleanup for Windows, macOS and Android (plus the Android web app) with ./build.sh, puts every file
+# people download from dist/ on a GitHub release, then publishes the landing page with its links pointing at it.
+#
+#   Actions > release > Run workflow          the next number: v2026.12.1, v2026.12.2, ... (v2027.01.1 in a new month)
+#     ... with "pre-release" ticked           the next release candidate of it: v2026.12.3-rc.1, -rc.2, ...
+#   git tag v2026.12.4 && git push origin v2026.12.4      a tag of your own (it must be a calendar tag like these)
+#
+# The tag also numbers the Android build: versionCode = YYMMNNRR (v2026.12.1 -> 26120199, -rc.2 -> 26120102), always
+# higher than the last release's, as Google Play requires (.github/scripts/release_version.py). Each app keeps its
+# own version name (see RELEASING.md); the tag names the release as a whole. Secrets and variables: RELEASING.md.
+name: release
+run-name: "release ${{ github.event_name == 'push' && github.ref_name || inputs.tag || (inputs.prerelease && '(next candidate)' || '(next number)') }}"
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release. Leave empty for the next number (v2026.12.1, v2026.12.2, ...)'
+        required: false
+        type: string
+        default: ''
+      prerelease:
+        description: 'With no tag: make the next release candidate (v2026.12.1-rc.1, a pre-release) instead'
+        required: false
+        type: boolean
+        default: false
+      publish_site:
+        description: 'Publish the landing page once the release is out'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One release at a time: the next number is worked out from the releases there already are.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Release number
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      version_code: ${{ steps.plan.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+      - name: Test the numbering rules
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Pick the tag and the Android versionCode
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease && '--prerelease' || '' }}
+        run: |
+          # Every tag and release there is (drafts need more than this job's read access, so they are not seen).
+          { gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name'
+            gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name'; } | sort -u > "$RUNNER_TEMP/existing.txt"
+          python3 .github/scripts/release_version.py plan --tag "$WANT" $PRERELEASE \
+            --existing "$RUNNER_TEMP/existing.txt" --output "$GITHUB_OUTPUT"
+      - name: Check there is no release of that tag yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          CODE: ${{ steps.plan.outputs.version_code }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Leave the tag empty for the next number, or delete that release first."; exit 1
+          fi
+          echo "### Releasing $TAG (Android versionCode $CODE)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Built on macOS with win-cleanup/packaging/mac/build.sh (msitools + osslsigncode), as ./build.sh does locally; the
+  # win-cleanup workflow is what installs the MSI and MSIX on real Windows.
+  windows:
+    name: Windows (MSI, portable, MSIX)
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: win-cleanup/global.json
+      - run: brew install msitools osslsigncode
+      - name: Code-signing certificate
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+        run: |
+          if [ -n "$PFX_BASE64" ]; then
+            printf '%s' "$PFX_BASE64" | base64 --decode > "$RUNNER_TEMP/code.pfx"
+            chmod 600 "$RUNNER_TEMP/code.pfx"
+            echo "ARK_CLEANUP_PFX=$RUNNER_TEMP/code.pfx" >> "$GITHUB_ENV"
+            echo "Signing with the certificate in WINDOWS_PFX_BASE64."
+          else
+            echo "::warning::WINDOWS_PFX_BASE64 is not set: the Windows files are signed with a throwaway TEST certificate, shipped as a .cer."
+          fi
+      - name: Test, build, sign and verify
+        env:
+          ARK_CLEANUP_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: ./build.sh --test-sign windows      # --test-sign only applies when there is no ARK_CLEANUP_PFX
+      - name: Remove the certificate
+        if: always()
+        run: rm -f "$RUNNER_TEMP/code.pfx"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS (.dmg, .zip)
+    needs: check
+    runs-on: macos-latest      # Apple silicon: the build is arm64, like the one on the landing page
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install uv
+      - name: Test, build and sign (ad hoc)
+        run: ./build.sh macos
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-macos
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android (APKs, web app)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the Gradle wrapper is one Gradle published
+        run: python3 .github/scripts/check_gradle_wrapper.py android-cleanup/android-app/gradle/wrapper
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Android SDK 36 (build-tools 36.1.0, which tools/release.sh uses)
+        run: |
+          [ -n "${ANDROID_HOME:-}" ] || { echo "::error::This runner image has no Android SDK (ANDROID_HOME is not set)"; exit 1; }
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "platforms;android-36" "build-tools;36.1.0" >/dev/null
+      - name: Upload key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KEYSTORE_BASE64" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -n "$STORE_PASSWORD" ] || missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || missing="$missing ANDROID_KEY_ALIAS"
+          [ -n "$KEY_PASSWORD" ] || missing="$missing ANDROID_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::The Android release is always signed (tools/release.sh refuses otherwise). Missing secrets:$missing. See RELEASING.md."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks" \
+            || { echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64. Set it with: base64 -i <key>.jks | gh secret set ANDROID_KEYSTORE_BASE64"; exit 1; }
+          chmod 600 "$RUNNER_TEMP/upload.jks"
+          # Open the key now (password from the environment, not the command line), so a wrong secret stops here
+          # rather than after ten minutes of building. Prints only the certificate's public fingerprint.
+          if ! out=$(keytool -list -v -keystore "$RUNNER_TEMP/upload.jks" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" 2>&1); then
+            echo "::error::The upload key does not open: check ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS. keytool said: $(printf '%s' "$out" | grep -m1 -i 'error\|exception' || echo '(nothing)')"
+            rm -f "$RUNNER_TEMP/upload.jks"; exit 1
+          fi
+          echo "Upload key '$KEY_ALIAS', certificate $(printf '%s' "$out" | grep -m1 'SHA256:' | sed 's/^[[:space:]]*//')"
+          echo "ARK_CLEANUP_STORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+      - name: Test, lint, build and verify (app and web app)
+        env:
+          ARK_CLEANUP_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ARK_CLEANUP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ARK_CLEANUP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ARK_CLEANUP_VERSION_CODE: ${{ needs.check.outputs.version_code }}
+        run: |
+          ./build.sh android web
+          echo "Android build: versionCode $ARK_CLEANUP_VERSION_CODE, Play bundle in the artifact google-play-upload-${{ needs.check.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the upload key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-android
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+      # Uploads, not downloads: the Play bundle and its mapping.txt stay off the public release, as a workflow artifact
+      # only people with access to the repository can fetch.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: google-play-upload-${{ needs.check.outputs.tag }}
+          path: |
+            android-cleanup/android-app/dist/*/*.aab
+            android-cleanup/android-app/dist/*/mapping.txt
+            android-cleanup/android-app/dist/*/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    name: GitHub release
+    needs: [check, windows, macos, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: parts
+      - name: Collect the files, check their SHA-256, write the manifest and notes
+        env:
+          ANDROID_CODE: ${{ needs.check.outputs.version_code }}
+        run: |
+          python3 .github/scripts/release_manifest.py assemble parts out --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --commit "$GITHUB_SHA" --android-code "$ANDROID_CODE"
+      - name: Add GitHub's list of changes to the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if body=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq .body); then
+            printf '\n%s\n' "$body" >> out/notes.md
+          else
+            echo "::notice::GitHub could not generate a list of changes; the notes list the files only."
+          fi
+      - name: Create the release (as a draft until every file is up), then publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          flags=(--draft --title "ARK Cleanup $TAG" --notes-file out/notes.md --target "$GITHUB_SHA")
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" "${flags[@]}" out/assets/*
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false
+          url=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url --jq .url)
+          { echo "## ARK Cleanup $TAG"; echo; echo "Release: $url"; echo; cat out/notes.md; } >> "$GITHUB_STEP_SUMMARY"
+
+  site:
+    name: Landing page
+    needs: [check, release]
+    if: ${{ github.event_name == 'push' || inputs.publish_site }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-site.yml
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+    secrets: inherit

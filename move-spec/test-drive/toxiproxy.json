@@ -1,0 +1,80 @@
+[
+ {
+  "name": "smb",
+  "listen": "0.0.0.0:1445",
+  "upstream": "samba:445",
+  "enabled": true
+ },
+ {
+  "name": "smb1",
+  "listen": "0.0.0.0:1446",
+  "upstream": "samba1:445",
+  "enabled": true
+ },
+ {
+  "name": "ftp",
+  "listen": "0.0.0.0:2121",
+  "upstream": "ftp:21",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-0",
+  "listen": "0.0.0.0:30000",
+  "upstream": "ftp:30000",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-1",
+  "listen": "0.0.0.0:30001",
+  "upstream": "ftp:30001",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-2",
+  "listen": "0.0.0.0:30002",
+  "upstream": "ftp:30002",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-3",
+  "listen": "0.0.0.0:30003",
+  "upstream": "ftp:30003",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-4",
+  "listen": "0.0.0.0:30004",
+  "upstream": "ftp:30004",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-5",
+  "listen": "0.0.0.0:30005",
+  "upstream": "ftp:30005",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-6",
+  "listen": "0.0.0.0:30006",
+  "upstream": "ftp:30006",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-7",
+  "listen": "0.0.0.0:30007",
+  "upstream": "ftp:30007",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-8",
+  "listen": "0.0.0.0:30008",
+  "upstream": "ftp:30008",
+  "enabled": true
+ },
+ {
+  "name": "ftp-data-9",
+  "listen": "0.0.0.0:30009",
+  "upstream": "ftp:30009",
+  "enabled": true
+ }
+]

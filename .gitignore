@@ -424,3 +424,56 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+
+# ---- ARK Cleanup ----
+# macOS Finder metadata
+.DS_Store
+
+# Downloadable builds of every app, collected by ./build.sh (large binaries: host or attach them, never commit)
+/dist/
+
+# ---- Never in this public repository: secrets, keys, credentials, personal notes ----
+# (.gitleaks.toml, .github/hooks/pre-commit and secret-scan.yml check whatever these patterns miss)
+# signing keys, certificates and their passwords
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.p8
+*.cer
+*.crt
+*.der
+*.mobileprovision
+*.provisionprofile
+keystore.properties
+*-upload.properties
+signing.local.json
+*.local.json
+# environment, credential and token files
+.env
+.env.*
+*.env
+.netrc
+.npmrc
+.pypirc
+.git-credentials
+credentials*.json
+service-account*.json
+client_secret*.json
+google-services.json
+GoogleService-Info.plist
+local.properties
+*.secrets
+secrets/
+# personal notes stay outside the repository
+key_points*.txt
+*.notes.txt
+NOTES.local.md
+# master art that is not the project's to license (TRADEMARKS.md)
+logos-cleanup/
+# Claude Code and editor session state
+.claude/settings.local.json
+.cc-history/

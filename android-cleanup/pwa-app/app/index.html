@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ARK Cleanup</title>
+<meta name="description" content="Find and remove what is filling up your Android phone. Runs on the phone; nothing is uploaded.">
+<!-- The page may only talk to the place it was loaded from: nothing found on the phone can be sent anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1a1f" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="wordmark"><b>ARK</b> Cleanup</span>
+  </div>
+  <div class="topRight">
+    <button id="stopScan" class="btn ghost" type="button" hidden>Stop</button>
+    <button id="rescan" class="btn ghost" type="button" hidden>Check again</button>
+  </div>
+</header>
+
+<main id="main">
+  <!-- Clean: overview -->
+  <section class="view" id="viewHome">
+    <div class="hero card">
+      <div class="ring" aria-hidden="true">
+        <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52"/><circle class="fill" id="ringFill" cx="60" cy="60" r="52"/></svg>
+        <div class="ringText"><b id="ringPct">–</b><span id="ringLabel">can go</span></div>
+      </div>
+      <div class="heroText">
+        <h1 id="heroTitle">One moment…</h1>
+        <p class="sub" id="heroSub"></p>
+        <div class="progress" id="progress" hidden>
+          <div class="progressBar"><i></i></div>
+          <div class="progressText" id="progressText"></div>
+        </div>
+        <p class="hint" id="heroHint" hidden></p>
+        <div class="heroActions" id="heroActions"></div>
+      </div>
+    </div>
+
+    <section class="card places" id="places">
+      <div class="placesHead">
+        <h2>Where ARK Cleanup looks</h2>
+        <span class="sub" id="placesCount"></span>
+      </div>
+      <div class="placeList" id="placeList"></div>
+      <div class="placeActions">
+        <button class="btn small" id="addFolder" type="button">Add a folder</button>
+        <button class="btn small ghost" id="addFiles" type="button">Check loose files</button>
+        <button class="btn small ghost" id="addSample" type="button">Try sample files</button>
+      </div>
+      <details class="which">
+        <summary>Which folders should I add?</summary>
+        <ul>
+          <li><b>Camera</b>: the folder named <i>DCIM</i>. It holds photos, videos and usually Screenshots.</li>
+          <li><b>Pictures</b> and <b>Movies</b>: saved images, screen recordings, app exports.</li>
+          <li><b>WhatsApp</b>: <i>Android › media › com.whatsapp › WhatsApp</i>. Telegram sits next to it.</li>
+          <li><b>Documents</b>, <b>Music</b>, <b>Recordings</b>: if you keep large files there.</li>
+        </ul>
+        <p>Android does not let any app open the top of the storage, the <i>Download</i> folder itself or <i>Android › data</i>. For downloads, add the folders inside Download, or use <b>Check loose files</b> and tick the files to look at.</p>
+      </details>
+    </section>
+
+    <div class="cards" id="tierCards">
+      <article class="card tier t1" data-tier="1">
+        <div class="tierHead"><span class="dot"></span><h2 id="tierTitle1"></h2></div>
+        <div class="big" id="tierSize1">–</div>
+        <div class="meta" id="tierMeta1"></div>
+        <p class="tagline" id="tierTag1"></p>
+        <div class="tierActions">
+          <button class="btn primary" type="button" data-act="cta" data-tier="1" id="tierCta1" disabled></button>
+          <button class="btn link" type="button" data-act="open" data-tier="1">See what's inside</button>
+        </div>
+      </article>
+      <article class="card tier t2" data-tier="2">
+        <div class="tierHead"><span class="dot"></span><h2 id="tierTitle2"></h2></div>
+        <div class="big" id="tierSize2">–</div>
+        <div class="meta" id="tierMeta2"></div>
+        <p class="tagline" id="tierTag2"></p>
+        <div class="tierActions">
+          <button class="btn primary" type="button" data-act="cta" data-tier="2" id="tierCta2" disabled></button>
+        </div>
+      </article>
+      <article class="card tier t3" data-tier="3">
+        <div class="tierHead"><span class="dot"></span><h2 id="tierTitle3"></h2></div>
+        <div class="big" id="tierSize3">–</div>
+        <div class="meta" id="tierMeta3"></div>
+        <p class="tagline" id="tierTag3"></p>
+        <div class="tierActions">
+          <button class="btn primary" type="button" data-act="cta" data-tier="3" id="tierCta3" disabled></button>
+        </div>
+      </article>
+    </div>
+
+    <section class="extra" id="extraCards" aria-labelledby="extraTitle">
+      <h2 id="extraTitle">Copies and look-alikes</h2>
+      <p class="sub">Files saved more than once, and photos of the same scene taken more than once.</p>
+      <div class="cards two">
+        <article class="card tier t4" data-section="duplicates">
+          <div class="tierHead"><span class="dot"></span><h2>Duplicate files</h2></div>
+          <div class="big" id="dupSize">–</div>
+          <div class="meta" id="dupMeta"></div>
+          <p class="tagline">Photos, videos, documents, anything saved twice or more, every byte the same. You choose the copy that stays; one always does.</p>
+          <div class="tierActions">
+            <button class="btn primary" type="button" data-act="duplicates" id="dupCta" disabled>Review duplicates</button>
+          </div>
+        </article>
+        <article class="card tier t5" data-section="similar">
+          <div class="tierHead"><span class="dot"></span><h2>Similar photos</h2></div>
+          <div class="big" id="simSize">–</div>
+          <div class="meta" id="simMeta"></div>
+          <p class="tagline">Retakes, bursts and near copies of one scene. You choose how alike they must be, and which shot stays.</p>
+          <div class="tierActions">
+            <button class="btn primary" type="button" data-act="similar" id="simCta" disabled>Find similar photos</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="moreWays">
+      <h2>More ways to free space</h2>
+      <p class="sub">Some clean-ups only Android or the app itself can do. Each is a few taps.</p>
+      <div class="hintGrid" id="hintGrid"></div>
+    </section>
+
+    <details class="how card">
+      <summary>How does ARK Cleanup decide what to suggest?</summary>
+      <div class="howBody">
+        <p>It follows a fixed set of rules, so the same files always get the same answer. Nothing is guessed and nothing leaves your phone.</p>
+        <ul>
+          <li><b>Safe to clean</b> are scraps the phone rebuilds or no longer needs: gallery preview pictures, things already in the bin, downloads that never finished, watched statuses.</li>
+          <li><b>Easy to get back</b> are things one download restores or that exist twice: app installers, exact duplicate copies, Telegram downloads, older WhatsApp backups.</li>
+          <li><b>Worth a look</b> are things only you can judge: big videos, old screenshots, forgotten downloads, old chat media. They are never selected for you.</li>
+        </ul>
+        <p>A duplicate is only called one when every byte matches, and one copy always stays. A file that changed after the check is left alone. Anything you mark <b>Hide</b> stays out of the suggestions from then on.</p>
+        <p><b>Similar photos</b> are compared by what they show, not by their bytes: each photo is shrunk to a tiny grey picture and reduced to 64 light-and-dark points. You choose how many of those may differ (10% is 6 of the 64). Every photo in a group is within that of every other one, and the best shot of each group always stays. Nothing there is selected for you.</p>
+        <p>What it cannot see: other apps' private caches (Android keeps those to itself), the Download folder as a whole, and how full the phone is overall. The ring therefore shows how much of what was checked can go.</p>
+      </div>
+    </details>
+
+    <footer class="foot">
+      <span id="footDevice">Runs only on this phone. Nothing is uploaded.</span>
+      <a id="exportCsv" href="#" hidden>Share the full list (CSV)</a>
+      <span id="footFreed"></span>
+      <span id="footVersion"></span>
+    </footer>
+  </section>
+
+  <!-- Clean: one tier -->
+  <section class="view" id="viewTier" hidden>
+    <button class="btn link back" id="back" type="button">‹ Back to overview</button>
+    <div class="tierIntro">
+      <h1 id="tvTitle"></h1>
+      <p class="sub" id="tvTag"></p>
+    </div>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search apps or file names…" autocomplete="off" aria-label="Search">
+      <div class="toolRight">
+        <button class="btn small ghost" id="selAll" type="button">Select all</button>
+        <button class="btn small ghost" id="selNone" type="button">Select none</button>
+        <label class="chk"><input type="checkbox" id="showKept"> show hidden</label>
+      </div>
+    </div>
+    <div class="groups" id="groups"></div>
+  </section>
+
+  <!-- Clean: duplicate files -->
+  <section class="view" id="viewDups" hidden>
+    <button class="btn link back" type="button" data-act="home">‹ Back to overview</button>
+    <div class="tierIntro">
+      <h1 id="dvTitle">Duplicate files</h1>
+      <p class="sub">Each group is one file saved more than once: every byte matches. Choose the copy that stays; ARK Cleanup suggests the one in your own folders.</p>
+    </div>
+    <div class="toolbar">
+      <input id="dupSearch" type="search" placeholder="Search file names or folders…" autocomplete="off" aria-label="Search duplicates">
+      <div class="chips" id="dupKinds" role="group" aria-label="Kind of file">
+        <button type="button" class="chip on" data-kind="all">All</button>
+        <button type="button" class="chip" data-kind="image">Pictures</button>
+        <button type="button" class="chip" data-kind="video">Videos</button>
+        <button type="button" class="chip" data-kind="other">Other files</button>
+      </div>
+    </div>
+    <div class="groups" id="dupGroups"></div>
+  </section>
+
+  <!-- Clean: similar photos -->
+  <section class="view" id="viewSimilar" hidden>
+    <button class="btn link back" type="button" data-act="home">‹ Back to overview</button>
+    <div class="tierIntro">
+      <h1 id="svTitle">Similar photos</h1>
+      <p class="sub">Photos of the same scene taken more than once. ARK Cleanup compares what the pictures show, so retakes and burst frames end up together even when no two files are the same.</p>
+    </div>
+    <div class="card simControls">
+      <label class="simLabel" for="simPct"><b>How alike</b><span id="simPctText">Up to 10% different</span></label>
+      <input id="simPct" type="range" min="1" max="30" step="1" value="10" aria-describedby="simPctHelp">
+      <div class="simScale" id="simPctHelp"><span>1%: nearly identical</span><span>30%: loosely alike</span></div>
+      <div class="simRow">
+        <label class="simField">Taken<select id="simWindow"></select></label>
+        <label class="simField">Order<select id="simSort">
+          <option value="alike">Most alike first</option>
+          <option value="space">Most space first</option>
+          <option value="newest">Newest first</option>
+        </select></label>
+      </div>
+      <input id="simSearch" type="search" placeholder="Search file names or folders…" autocomplete="off" aria-label="Search similar photos">
+      <div class="simGoRow">
+        <button class="btn primary" id="simGo" type="button">Search photos</button>
+        <p class="sub" id="simStatus"></p>
+      </div>
+      <div class="progress" id="simProgress" hidden>
+        <div class="progressBar exact" id="simBar"><i></i></div>
+        <div class="progressText" id="simProgressText"></div>
+      </div>
+    </div>
+    <div class="toolbar simTools" id="simTools" hidden>
+      <button class="btn small ghost" id="simSelOthers" type="button">Select all but the best shots</button>
+      <button class="btn small ghost" id="simSelNone" type="button">Select none</button>
+    </div>
+    <div class="groups" id="simGroups"></div>
+  </section>
+
+  <!-- Care -->
+  <section class="view" id="viewCare" hidden>
+    <div class="tierIntro">
+      <h1>Care for the phone itself</h1>
+      <p class="sub">Clear the speaker, wipe the screen without setting anything off, and test each part of the phone.</p>
+    </div>
+    <div class="toolGrid" id="toolGrid"></div>
+    <section class="checkup">
+      <h2>Device check-up</h2>
+      <p class="sub">What the phone reports about itself, and a test for each part. Nothing is sent anywhere.</p>
+      <div class="card rows" id="checkRows"></div>
+    </section>
+  </section>
+
+  <!-- Access -->
+  <section class="view" id="viewAccess" hidden>
+    <div class="tierIntro">
+      <h1>What ARK Cleanup may use</h1>
+      <p class="sub">ARK Cleanup asks only when you tap, one thing at a time, and says what each is for. You can change your mind in the phone's settings at any time.</p>
+    </div>
+    <div class="card allowAll">
+      <div>
+        <b id="accessSummary">Checking…</b>
+        <span class="sub" id="accessSub"></span>
+      </div>
+      <button class="btn primary" id="allowAll" type="button">Go through them</button>
+    </div>
+    <div class="card install" id="installCard" hidden>
+      <div>
+        <b>Put ARK Cleanup on the home screen</b>
+        <span class="sub">It opens like an app, works without a connection and can remind you once a month.</span>
+      </div>
+      <button class="btn" id="installBtn" type="button">Install</button>
+    </div>
+    <div id="capGroups"></div>
+    <details class="how card">
+      <summary>Something says “Blocked”. How do I change it?</summary>
+      <div class="howBody">
+        <p>In Chrome: tap the icon at the left of the address bar, then <b>Permissions</b>. For the installed app: press and hold its icon, then <b>App info › Site settings</b>.</p>
+        <p>“Not offered here” means this phone or this browser does not have that part, so there is nothing to allow.</p>
+      </div>
+    </details>
+  </section>
+</main>
+
+<!-- What you picked -->
+<div class="bar" id="bar" hidden>
+  <div class="barText"><b id="barSize">0 B</b><span id="barCount"></span></div>
+  <button class="btn ghost" id="barClear" type="button">Clear</button>
+  <button class="btn primary bigBtn" id="barGo" type="button">Free up space</button>
+</div>
+
+<nav class="tabs" id="tabs" aria-label="Sections">
+  <button type="button" data-view="home" class="on"><span data-icon="sparkle"></span><b>Clean</b></button>
+  <button type="button" data-view="care"><span data-icon="heart"></span><b>Care</b></button>
+  <button type="button" data-view="access"><span data-icon="shield"></span><b>Access</b></button>
+</nav>
+
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true"><div class="sheetCard" id="sheetCard"></div></div>
+<div class="stage" id="stage" hidden></div>
+<div class="toast" id="toast" hidden role="status"></div>
+<input type="file" id="pickFiles" multiple hidden>
+<noscript><p style="padding:24px">ARK Cleanup needs JavaScript to look through your files.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

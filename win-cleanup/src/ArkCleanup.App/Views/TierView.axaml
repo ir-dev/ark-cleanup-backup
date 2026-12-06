@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ArkCleanup.App.ViewModels"
+             xmlns:sys="using:System"
+             x:Class="ArkCleanup.App.Views.TierView"
+             x:DataType="vm:TierListViewModel">
+  <StackPanel Spacing="14" Margin="0,0,0,100">
+    <Button Classes="link" Command="{Binding BackCommand}" HorizontalAlignment="Left" AutomationProperties.Name="Back to the cards">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <PathIcon Data="{StaticResource IconBack}" Width="14" Height="14" Foreground="{DynamicResource AccentBrush}" />
+        <TextBlock Text="All cards" Foreground="{DynamicResource AccentBrush}" />
+      </StackPanel>
+    </Button>
+    <Border Classes="card tier" Classes.t2="{Binding IsT2}" Classes.t3="{Binding IsT3}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h1" Text="{Binding Title}" />
+        <TextBlock Classes="muted wrap" Text="{Binding Tagline}" />
+        <Grid ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+          <TextBox Text="{Binding Search}" PlaceholderText="Search by app, folder or kind" AutomationProperties.Name="Search" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0">
+            <Button Classes="ghost" Content="Select all" Command="{Binding SelectAllCommand}" IsVisible="{Binding !IsReview}" />
+            <Button Classes="ghost" Content="Select none" Command="{Binding SelectNoneCommand}" />
+          </StackPanel>
+        </Grid>
+        <TextBlock Classes="muted small wrap" IsVisible="{Binding IsReview}"
+                   Text="Nothing here is selected for you. Tick only what you have looked at; you will be asked to confirm that you did." />
+      </StackPanel>
+    </Border>
+
+    <TextBlock Classes="muted" Text="Nothing to show." IsVisible="{Binding IsEmpty}" Margin="4" />
+
+    <ItemsControl ItemsSource="{Binding Groups}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:OwnerGroupViewModel">
+          <Border Classes="card" Padding="0" Margin="0,0,0,12" IsVisible="{Binding IsVisible}">
+            <StackPanel>
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,10,12,10">
+                <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Owner}" />
+                <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="4,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Command="{Binding ToggleCommand}">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="h3" Text="{Binding Owner}" />
+                    <TextBlock Classes="muted small" Text="{Binding Summary}" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="2" Classes="link" Command="{Binding ToggleCommand}" AutomationProperties.Name="Show or hide the items">
+                  <PathIcon Data="{StaticResource IconChevron}" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" />
+                </Button>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding IsExpanded}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FindingViewModel">
+                    <Border Classes="row" IsVisible="{Binding IsVisible}">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Top" AutomationProperties.Name="{Binding Title}" />
+                        <StackPanel Grid.Column="1" Spacing="3" Margin="6,2,16,0">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}" />
+                          <TextBlock Classes="muted small" Text="{Binding Title}" />
+                          <TextBlock Classes="mono" Text="{Binding Folder}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Folder}" />
+                          <TextBlock Classes="small wrap" Text="{Binding What}" Margin="0,2,0,0" />
+                          <ItemsControl ItemsSource="{Binding Evidence}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="sys:String">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                  <PathIcon Data="{StaticResource IconCheck}" Width="11" Height="11" Foreground="{DynamicResource Tier1Brush}" VerticalAlignment="Top" Margin="0,3,0,0" />
+                                  <TextBlock Classes="evidence" Text="{Binding}" MaxWidth="660" HorizontalAlignment="Left" />
+                                </StackPanel>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                          <TextBlock Classes="small wrap" Foreground="{DynamicResource MutedBrush}" Text="{Binding After}" FontStyle="Italic" />
+                          <Border Classes="warn" IsVisible="{Binding HasCloseFirst}"><TextBlock Text="{Binding CloseFirstText}" /></Border>
+                          <Border Classes="warn" IsVisible="{Binding HasCloud}"><TextBlock Text="{Binding CloudText}" /></Border>
+                          <TextBlock Classes="mono" Text="{Binding Tool}" IsVisible="{Binding HasTool}" />
+                          <StackPanel Orientation="Horizontal" Spacing="2" Margin="-4,2,0,0">
+                            <Button Classes="link" Content="Show me" Command="{Binding RevealCommand}" IsVisible="{Binding CanReveal}" />
+                            <Button Classes="link" Content="Hide this" Command="{Binding HideCommand}" />
+                          </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" HorizontalAlignment="Right" Spacing="2">
+                          <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                          <TextBlock Classes="muted small" Text="{Binding AgeText}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

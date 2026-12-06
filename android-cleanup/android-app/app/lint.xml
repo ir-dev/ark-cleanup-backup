@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Apache Commons Net ships TrustManagerUtils, whose trust manager checks no client certificates (an FTP client
+         never asks for one) and only the dates of a server's. FTPSClient makes one before ARK Cleanup replaces it with
+         its own (net/FtpDest.kt, Pin: the certificate the person saw on first use, refused otherwise). Ignored in that
+         jar only: the check stays on for the app's own code. -->
+    <issue id="TrustAllX509TrustManager">
+        <ignore path="**/commons-net-*.jar" />
+    </issue>
+</lint>

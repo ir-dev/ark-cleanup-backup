@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARK Cleanup</title>
+<meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1a1f" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="stylesheet" href="/static/style.css">
+<script>window.ARK_CLEANUP = { token: "__TOKEN__", version: "__VERSION__" };</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span> <span class="wordmark"><b>ARK</b> Cleanup</span> <small>disk space advisor · v__VERSION__</small></div>
+  <div class="disk" id="disk" title="Free space on the volume holding your home folder">
+    <div class="bar"><i id="diskBar" style="width:0%"></i></div>
+    <span id="diskText">reading disk…</span>
+  </div>
+  <div class="topActions">
+    <button id="rescan" class="ghost" title="Scan again from scratch">Rescan</button>
+  </div>
+</header>
+
+<section class="status" id="status" aria-live="polite">Starting scan…</section>
+
+<section class="tiles" id="tiles">
+  <button class="tile t1" data-tier="1"><b>Safe</b><span class="size" id="tile1">–</span><small id="tile1c">regenerates by itself</small></button>
+  <button class="tile t2" data-tier="2"><b>Restorable</b><span class="size" id="tile2">–</span><small id="tile2c">one command brings it back</small></button>
+  <button class="tile t3" data-tier="3"><b>Review</b><span class="size" id="tile3">–</span><small id="tile3c">large; your call</small></button>
+  <div class="tile sel">
+    <b>Selected</b><span class="size" id="selSize">0 B</span><small id="selCount">nothing selected</small>
+    <button id="deleteBtn" class="danger" disabled>Delete selected…</button>
+  </div>
+</section>
+
+<section class="toolbar">
+  <input id="search" type="search" placeholder="Filter by path or reason…" autocomplete="off">
+  <select id="category"><option value="">All categories</option></select>
+  <select id="sort">
+    <option value="priority">Sort: priority (tier, then size)</option>
+    <option value="score">Sort: score</option>
+    <option value="size">Sort: size</option>
+    <option value="age">Sort: age</option>
+    <option value="path">Sort: path</option>
+  </select>
+  <select id="minSize">
+    <option value="0">Any size</option>
+    <option value="10485760">≥ 10 MB</option>
+    <option value="104857600" selected>≥ 100 MB</option>
+    <option value="1073741824">≥ 1 GB</option>
+  </select>
+  <span class="grow"></span>
+  <span class="selectGroup">Select:
+    <button class="ghost" data-select="1">safe</button>
+    <button class="ghost" data-select="12">safe + restorable</button>
+    <button class="ghost" data-select="visible">visible</button>
+    <button class="ghost" data-select="none">none</button>
+  </span>
+  <label class="chk"><input type="checkbox" id="showKept"> show kept</label>
+  <a class="ghost btn" id="exportCsv" href="#" download>Export CSV</a>
+</section>
+
+<table class="list" id="list">
+  <thead><tr>
+    <th class="c"><input type="checkbox" id="checkAll" title="Select everything shown"></th>
+    <th>Item</th><th>Category</th><th>Why it can go</th><th class="num">Size</th><th class="num">Age</th><th></th>
+  </tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<div class="more"><button id="more" class="ghost" hidden>Show more</button><span id="shown"></span></div>
+
+<section class="hints" id="hints">
+  <h2>Also consider <small>tool-owned data these commands clean up</small></h2>
+  <div id="hintCards"></div>
+</section>
+
+<details class="how">
+  <summary>How items are chosen and ranked</summary>
+  <div class="howBody">
+    <p>ARK Cleanup is deterministic: the same disk always gives the same list in the same order. Nothing is sampled or guessed.</p>
+    <ol>
+      <li><b>Known locations</b> for this operating system: caches, logs, package manager stores, simulator and container data.</li>
+      <li><b>Cache-named folders</b> anywhere inside application data (Cache, Code Cache, CacheStorage, logs, Crashpad…).</li>
+      <li><b>Your home folder</b>: project artifacts recognised by name plus a marker file in the parent (node_modules next to package.json, bin/obj next to a .csproj, any folder holding pyvenv.cfg), installers and old archives in Downloads, large files, stale downloads, old screen captures.</li>
+      <li><b>Editors</b>: superseded VS Code / Cursor extension versions and workspace storage for folders that no longer exist.</li>
+      <li><b>Duplicates</b>: files of equal size are hashed; byte-identical copies are listed and the oldest copy is kept.</li>
+    </ol>
+    <p>Each item gets a tier. <b>Safe</b> regenerates on its own. <b>Restorable</b> comes back with one command or is redundant. <b>Review</b> is large and only you know whether it matters. Score = log2(size) × tier weight × staleness, so bigger, safer and older ranks higher. Nested items are listed once, at the outermost level, and sizes are what the files really occupy on disk.</p>
+    <p>Mark anything with <b>Keep</b> and it stays unchecked and out of the totals on every future scan.</p>
+  </div>
+</details>
+
+<div class="modal" id="modal" hidden>
+  <div class="card">
+    <h3 id="mTitle">Delete selected items</h3>
+    <div id="mSummary" class="summary"></div>
+    <div class="modes">
+      <label><input type="radio" name="mode" value="trash" checked> <b>Move to Trash</b> <span>recoverable; space returns when the Trash is emptied</span></label>
+      <label><input type="radio" name="mode" value="permanent"> <b>Delete permanently</b> <span>frees space immediately; cannot be undone</span></label>
+    </div>
+    <p class="warn" id="mWarn" hidden></p>
+    <pre id="mResult" hidden></pre>
+    <div class="actions">
+      <button class="ghost" id="mCancel">Cancel</button>
+      <button class="ghost" id="mEmptyTrash" hidden>Empty Trash now</button>
+      <button class="danger" id="mConfirm">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

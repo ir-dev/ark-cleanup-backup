@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARK Cleanup</title>
+<meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1a1f" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
+<script>window.ARK_CLEANUP = { token: {{ token|tojson }}, version: {{ version|tojson }}, platform: {{ platform|tojson }}, device: {{ device|tojson }}, app_mode: {{ app_mode|tojson }} };</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="wordmark"><b>ARK</b> Cleanup</span>
+  </div>
+  <div class="topRight">
+    <button id="rescan" class="btn ghost" type="button">Scan again</button>
+    {% if app_mode %}<button id="quit" class="btn ghost" type="button" title="Stop ARK Cleanup. The next launch scans again.">Quit ARK Cleanup</button>{% endif %}
+  </div>
+</header>
+
+<main id="main">
+  <!-- Home -->
+  <section class="view" id="viewHome">
+    <div class="hero card">
+      <div class="ring" aria-hidden="true">
+        <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52"/><circle class="fill" id="ringFill" cx="60" cy="60" r="52"/></svg>
+        <div class="ringText"><b id="ringPct">–</b><span>full</span></div>
+      </div>
+      <div class="heroText">
+        <h1 id="heroTitle">Checking how full {{ device }} is…</h1>
+        <p class="sub" id="heroSub">One moment.</p>
+        <div class="progress" id="progress">
+          <div class="progressBar"><i></i></div>
+          <div class="progressText" id="progressText"></div>
+        </div>
+        <p class="hint" id="heroHint" hidden></p>
+      </div>
+    </div>
+
+    <div class="card moveBanner" id="moveBanner" hidden role="status">
+      <div class="mbText"><b id="mbTitle"></b><span id="mbSub"></span></div>
+      <div class="meter" id="mbMeterBox"><i id="mbMeter"></i></div>
+      <div class="mbActions" id="mbActions"></div>
+    </div>
+
+    <div class="cards">
+      {% for t in (1, 2, 3) %}
+      <article class="card tier t{{ t }}" data-tier="{{ t }}">
+        <div class="tierHead"><span class="dot"></span><h2 id="tierTitle{{ t }}">…</h2></div>
+        <div class="big" id="tierSize{{ t }}">–</div>
+        <div class="meta" id="tierMeta{{ t }}">counting…</div>
+        <p class="tagline" id="tierTag{{ t }}"></p>
+        <div class="tierActions">
+          <button class="btn primary" type="button" data-act="cta" data-tier="{{ t }}" id="tierCta{{ t }}" disabled>…</button>
+          <button class="btn link" type="button" data-act="open" data-tier="{{ t }}">See what's inside</button>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+
+    <section class="card backupBox" id="backupBox" hidden>
+      <div class="bkHead">
+        <div>
+          <h2>Back up by itself</h2>
+          <p class="sub">ARK Cleanup copies new photos and videos to your drive and checks every copy. Nothing is removed from {{ device }}.</p>
+        </div>
+        <label class="switch" title="Back up by itself"><input type="checkbox" id="bkOn" aria-label="Back up by itself"><i></i></label>
+      </div>
+      <p class="bkStatus" id="bkStatus" role="status" hidden></p>
+      <div class="bkRows">
+        <div class="bkRow"><b>Where</b><span id="bkWhere">No drive chosen yet</span><button class="btn small" id="bkChoose" type="button">Choose a drive</button></div>
+        <div class="bkRow"><b>What</b>
+          <span class="bkWhat">
+            <label class="chk"><input type="radio" name="bkKinds" value="memories"> Photos and videos</label>
+            <label class="chk"><input type="radio" name="bkKinds" value="all"> Everything in these folders</label>
+            <span class="bkFolders" id="bkFolders"></span>
+            <span class="bkAdded" id="bkAdded"></span>
+            <span><button class="btn small" id="bkAdd" type="button">Add a folder…</button></span>
+          </span>
+        </div>
+        <div class="bkRow"><b>When</b>
+          <span class="bkWhat">
+            <span>While charging, on Wi-Fi</span>
+            <label class="chk"><input type="checkbox" id="bkBattery"> Also on battery (above 40%)</label>
+          </span>
+        </div>
+      </div>
+      <div class="mvRow">
+        <button class="btn primary" id="bkNow" type="button">Back up now</button>
+        <button class="btn link" id="bkRestore" type="button">Bring everything back</button>
+      </div>
+      <details class="bkRoom" id="bkRoom">
+        <summary>Make room by itself</summary>
+        <div class="bkChoices">
+          <label class="choice"><input type="radio" name="bkRoomRule" value="never"><div><b>Keep everything on {{ device }}</b></div></label>
+          <label class="choice"><input type="radio" name="bkRoomRule" value="age"><div><b>Remove what has been safe on the drive for 30 days</b></div></label>
+          <label class="choice"><input type="radio" name="bkRoomRule" value="tight"><div><b>Only when {{ device }} is almost full</b></div></label>
+          <label class="choice"><input type="radio" name="bkRoomRule" value="moved"><div><b>Remove each file as soon as it is safe on the drive</b></div></label>
+        </div>
+        <p class="sub small">A file is removed only after ARK Cleanup has read its copy on the drive again and found it the same.</p>
+        <button class="btn small" id="bkRoomNow" type="button" hidden>Make room now</button>
+      </details>
+    </section>
+
+    <section class="moreWays" id="moreWays" hidden>
+      <h2>More ways to free space</h2>
+      <p class="sub">These belong to tools installed on {{ device }}. Each is one command that removes only what the tool can download again.</p>
+      <div class="hintGrid" id="hintGrid"></div>
+    </section>
+
+    <section class="card movedBox" id="movedBox" hidden>
+      <h2>Moved to a drive</h2>
+      <p class="sub">Files ARK Cleanup copied to a drive, checked, and then removed from {{ device }}.</p>
+      <p class="note" id="movedUploading" hidden></p>
+      <div class="movedRows" id="movedRows"></div>
+    </section>
+
+    <details class="how card">
+      <summary>How does ARK Cleanup decide what to suggest?</summary>
+      <div class="howBody">
+        <p>It follows a fixed set of rules, so the same files always get the same answer. Nothing is guessed, and nothing leaves your computer unless you move files to your own drive.</p>
+        <ul>
+          <li><b>Safe to clean</b> are temporary files apps rebuild by themselves: caches, logs, old update downloads, superseded editor extensions.</li>
+          <li><b>Easy to get back</b> are things one command or one download restores: developer packages, tool caches, installers you already used, exact duplicate copies, screenshots older than three months.</li>
+          <li><b>Worth a look</b> are big files only you can judge: videos, virtual machines, AI models, forgotten downloads. They are never selected for you.</li>
+        </ul>
+        <p>Sizes are what the files really take on disk. Anything you mark <b>Hide</b> stays out of the suggestions on every future scan.</p>
+        <p><b>Move to a drive</b> copies files to a USB drive or a drive on your home network (your router's drive, a NAS, a shared folder), checks each copy, and only then removes the file here. It never sends files to the internet.</p>
+      </div>
+    </details>
+
+    <footer class="foot">
+      <span>Runs only on {{ device }}. Files leave it only when you move them to your own drive.</span>
+      <a id="exportCsv" href="#">Download the full list (CSV)</a>
+      <span>ARK Cleanup v{{ version }}</span>
+    </footer>
+  </section>
+
+  <!-- Tier detail -->
+  <section class="view" id="viewTier" hidden>
+    <button class="btn link back" id="back" type="button">‹ Back to overview</button>
+    <div class="tierIntro">
+      <h1 id="tvTitle"></h1>
+      <p class="sub" id="tvTag"></p>
+    </div>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search apps or file names…" autocomplete="off" aria-label="Search">
+      <div class="toolRight">
+        <button class="btn ghost" id="selAll" type="button">Select all</button>
+        <button class="btn ghost" id="selNone" type="button">Select none</button>
+        <label class="chk"><input type="checkbox" id="showKept"> show hidden</label>
+      </div>
+    </div>
+    <div class="groups" id="groups"></div>
+  </section>
+</main>
+
+<!-- Sticky action bar -->
+<div class="bar" id="bar" hidden>
+  <div class="barText"><b id="barSize">0 B</b><span id="barCount"></span></div>
+  <button class="btn ghost" id="barClear" type="button">Clear</button>
+  <button class="btn bigBtn" id="barMove" type="button">Move to a drive</button>
+  <button class="btn primary bigBtn" id="barGo" type="button">Free up space</button>
+</div>
+
+<!-- Confirm sheet -->
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="shTitle">
+  <div class="sheetCard">
+    <div class="sheetStep" id="stepConfirm">
+      <h2 id="shTitle">Free up <span id="shSize"></span>?</h2>
+      <p class="sub" id="shSummary"></p>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="mode" value="trash" checked><div><b>Move to Trash</b><span>Safest. You can get things back from the Trash. The space returns when you empty it.</span></div></label>
+        <label class="choice"><input type="radio" name="mode" value="permanent"><div><b>Delete now</b><span>The space comes back immediately. This cannot be undone.</span></div></label>
+        <label class="choice"><input type="radio" name="mode" value="drive"><div><b>Move them to a drive instead</b><span>Each file is copied to your drive, checked, and only then removed from {{ device }}. The space comes back as each one is done.</span></div></label>
+      </div>
+      <p class="warn" id="shWarn" hidden></p>
+      <div class="sheetActions">
+        <button class="btn ghost" id="shCancel" type="button">Not now</button>
+        <button class="btn primary bigBtn" id="shGo" type="button">Yes, free up space</button>
+      </div>
+    </div>
+    <div class="sheetStep center" id="stepWorking" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <h2>Freeing up space…</h2>
+      <p class="sub">Big folders can take a minute.</p>
+    </div>
+    <div class="sheetStep center" id="stepDone" hidden>
+      <div class="check" aria-hidden="true">✓</div>
+      <h2 id="doneTitle"></h2>
+      <p class="sub" id="doneSub"></p>
+      <pre id="doneErrors" hidden></pre>
+      <div class="sheetActions center">
+        <button class="btn ghost" id="doneEmpty" type="button" hidden>Empty Trash now</button>
+        <button class="btn primary" id="doneClose" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Back up by itself: a folder of your own and where it goes on the drive (move-spec/SPEC.md "Folders of your own") -->
+<div class="sheet" id="bkMap" hidden role="dialog" aria-modal="true" aria-labelledby="bkMapTitle">
+  <form class="sheetCard" id="bkMapForm" autocomplete="off">
+    <h2 id="bkMapTitle">Back up this folder</h2>
+    <p class="mvWhere" id="bkMapFolder"></p>
+    <label class="field"><span id="bkMapLabel">Folder on the drive</span><input id="bkMapTarget" type="text" spellcheck="false" maxlength="400"></label>
+    <p class="sub small bkMapPath" id="bkMapPath"></p>
+    <p class="sub small" id="bkMapNote" hidden></p>
+    <p class="warn" id="bkMapWarn" hidden></p>
+    <div class="sheetActions">
+      <button class="btn ghost" id="bkMapCancel" type="button">Cancel</button>
+      <button class="btn primary" id="bkMapGo" type="submit">Add and back up now</button>
+    </div>
+  </form>
+</div>
+
+<!-- Move to a drive (move-spec/SPEC.md) -->
+<div class="sheet" id="mv" hidden role="dialog" aria-modal="true" aria-labelledby="mvTitle">
+  <div class="sheetCard mvCard">
+    <button class="btn link small mvX" id="mvClose" type="button">Close</button>
+
+    <div class="sheetStep" id="mvPick">
+      <h2 id="mvTitle">Where should they go?</h2>
+      <p class="sub" id="mvPickSub"></p>
+      <h3 class="mvH">A drive plugged into {{ device }}</h3>
+      <p class="sub small">A USB stick or disk connected to {{ device }}.</p>
+      <div class="mvList" id="mvLocal"></div>
+      <h3 class="mvH">A drive on your router, or a NAS</h3>
+      <p class="sub small">Shared over your Wi-Fi. ARK Cleanup looks only when you click Find my drive.</p>
+      <div class="mvList" id="mvNet"></div>
+      <div class="mvRow">
+        <button class="btn" id="mvFind" type="button">Find my drive</button>
+        <button class="btn link" id="mvHow" type="button">How do I set this up?</button>
+      </div>
+      <div class="mvList" id="mvFound"></div>
+      <h3 class="mvH">A cloud folder</h3>
+      <p class="sub small">OneDrive, Dropbox or another cloud folder. Your files go into an ARK Cleanup folder there.</p>
+      <div class="mvList" id="mvCloud"></div>
+      <h3 class="mvH">Type an address</h3>
+      <form class="mvRow" id="mvAddrForm" autocomplete="off">
+        <input class="mvInput" id="mvAddr" type="text" placeholder="For example 192.168.1.1, or ftp://files.example.com" aria-label="Drive address" spellcheck="false">
+        <button class="btn" type="submit">Connect</button>
+      </form>
+      <p class="warn" id="mvPickWarn" hidden></p>
+    </div>
+
+    <div class="sheetStep center" id="mvWait" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <h2 id="mvWaitTitle">Sign in</h2>
+      <p class="sub">Use the sharing user name and password from your router. This is not your Wi-Fi password.</p>
+      <p class="sub small mvGap">macOS asks in its own window, and may ask which shared folder to use. ARK Cleanup carries on once the drive appears.</p>
+      <div class="sheetActions center"><button class="btn ghost" id="mvWaitBack" type="button">Back</button></div>
+    </div>
+
+    <form class="sheetStep" id="mvSign" hidden autocomplete="on">
+      <h2 id="mvSignTitle">Sign in</h2>
+      <p class="sub">Use the sharing user name and password from your router. This is not your Wi-Fi password.</p>
+      <label class="field"><span>User name</span><input id="mvUser" type="text" autocomplete="username" spellcheck="false"></label>
+      <label class="field"><span>Password</span><input id="mvPass" type="password" autocomplete="current-password"></label>
+      <label class="chk mvGap"><input type="checkbox" id="mvRemember" checked> Remember on {{ device }}</label>
+      <p class="warn" id="mvSignWarn" hidden></p>
+      <div class="sheetActions">
+        <button class="btn ghost" id="mvSignBack" type="button">Back</button>
+        <button class="btn" id="mvGuest" type="button">Try as guest</button>
+        <button class="btn primary" id="mvSignGo" type="submit">Sign in</button>
+      </div>
+    </form>
+
+    <div class="sheetStep" id="mvTrust" hidden>
+      <h2 id="mvTrustTitle"></h2>
+      <p class="sub" id="mvTrustText"></p>
+      <div class="sheetActions">
+        <button class="btn ghost" id="mvTrustCancel" type="button">Cancel</button>
+        <button class="btn" id="mvTrustGo" type="button">Use it anyway</button>
+      </div>
+    </div>
+
+    <div class="sheetStep" id="mvFolder" hidden>
+      <h2 id="mvFolderTitle">Choose a folder</h2>
+      <p class="sub">Your files go into an ARK Cleanup folder inside the folder you choose.</p>
+      <p class="mvWhere" id="mvFolderWhere"></p>
+      <div class="mvList mvFolders" id="mvFolderList"></div>
+      <p class="sub small" id="mvFolderHere" hidden>ARK Cleanup already has a folder here.</p>
+      <form class="mvRow" id="mvNewForm" autocomplete="off" hidden>
+        <input class="mvInput" id="mvNewName" type="text" placeholder="Name of the new folder" aria-label="Name of the new folder" spellcheck="false" maxlength="120">
+        <button class="btn" id="mvNewGo" type="submit">Create</button>
+        <button class="btn link" id="mvNewCancel" type="button">Cancel</button>
+      </form>
+      <p class="warn" id="mvFolderWarn" hidden></p>
+      <div class="sheetActions">
+        <button class="btn ghost" id="mvFolderBack" type="button">Back</button>
+        <button class="btn" id="mvNewFolder" type="button">New folder</button>
+        <button class="btn primary" id="mvFolderUse" type="button">Use this folder</button>
+      </div>
+    </div>
+
+    <div class="sheetStep" id="mvRestore" hidden>
+      <h2 id="mvRestoreTitle">Bring back</h2>
+      <p class="sub" id="mvRestoreSub">Files go back where they were. Anything already here is left alone.</p>
+      <div class="mvList" id="mvRestoreList"></div>
+      <div class="meter big" id="mvRestoreMeterBox" hidden><i id="mvRestoreMeter"></i></div>
+      <p class="warn" id="mvRestoreWarn" hidden></p>
+      <div class="sheetActions"><button class="btn ghost" id="mvRestoreBack" type="button">Back</button></div>
+    </div>
+
+    <div class="sheetStep" id="mvCheck" hidden>
+      <h2 id="mvCheckTitle">Checking your drive…</h2>
+      <ul class="mvLines" id="mvLines"></ul>
+      <div id="mvPlanBox"></div>
+      <div class="sheetActions" id="mvPlanActions"></div>
+    </div>
+
+    <div class="sheetStep" id="mvMoving" hidden>
+      <h2 id="mvMovTitle">Moving</h2>
+      <p class="sub" id="mvMovSub"></p>
+      <div class="meter big"><i id="mvMeter"></i></div>
+      <p class="mvCount" id="mvMovCount"></p>
+      <div id="mvAdvice"></div>
+      <div class="mvFiles" id="mvFiles"></div>
+      <p class="sub small mvGap">Closing this window does not stop the move.</p>
+      <div class="sheetActions">
+        <button class="btn ghost" id="mvStop" type="button">Stop</button>
+        <button class="btn" id="mvPause" type="button">Pause</button>
+        <button class="btn primary" id="mvResume" type="button" hidden>Carry on</button>
+      </div>
+    </div>
+
+    <div class="sheetStep center" id="mvDone" hidden>
+      <div class="check" id="mvDoneMark" aria-hidden="true">✓</div>
+      <h2 id="mvDoneTitle"></h2>
+      <p class="sub" id="mvDoneSub"></p>
+      <pre id="mvDoneList" hidden></pre>
+      <div class="sheetActions center"><button class="btn primary" id="mvDoneClose" type="button">Done</button></div>
+    </div>
+
+    <div class="sheetStep" id="mvGuide" hidden>
+      <h2>Use a drive on your router</h2>
+      <button class="btn link mvWatch" id="mvWatch" type="button" hidden>Watch the video</button>
+      <video class="mvVideo" id="mvVideo" controls playsinline preload="none" hidden></video>
+      <ol class="mvSteps">
+        <li><b>Find the USB port on your router.</b><span>It is usually on the back. A blue port (USB 3) is faster.</span></li>
+        <li><b>Plug in your drive.</b><span>A large hard disk may need its own power supply. exFAT or NTFS formats hold files over 4 GB, if your router supports them.</span></li>
+        <li><b>Turn on sharing for the drive.</b><span>Open your router's app or settings page and switch on USB sharing. It may be called Storage sharing, File sharing or Network drive.</span></li>
+        <li><b>Come back to ARK Cleanup on the same Wi-Fi.</b><span>Then click Find my drive.</span></li>
+        <li><b>Sign in if asked.</b><span>Use the sharing user name and password from your router, not the Wi-Fi password. Some routers need none.</span></li>
+        <li><b>Choose files and click Move to a drive.</b><span>Each file is copied, checked, and only then removed here.</span></li>
+      </ol>
+      <div class="sheetActions"><button class="btn primary" id="mvGuideBack" type="button">Back</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden role="status"></div>
+<script src="{{ url_for('static', filename='ui.js') }}"></script>
+<script src="{{ url_for('static', filename='move.js') }}"></script>
+<script src="{{ url_for('static', filename='backup.js') }}"></script>
+</body>
+</html>

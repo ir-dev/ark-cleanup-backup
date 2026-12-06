@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>ARK Cleanup</displayName>
+  <description>Group Policy settings for ARK Cleanup for Windows, the disk-space clean-up app.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_ArkCleanup1">ARK Cleanup 1.0 and later</string>
+      <string id="Cat_ArkCleanup">ARK Cleanup</string>
+      <string id="Cat_Thresholds">What counts as clutter</string>
+
+      <string id="ReportOnly">Report only (never remove anything)</string>
+      <string id="ReportOnly_Help">When enabled, ARK Cleanup scans and reports but removes nothing: the clean-up buttons are disabled, `ark-cleanup-cli clean` exits with code 4, and the elevated helper refuses every Windows-level task except measuring.
+
+Use it for audits, pilots, kiosks and shared PCs where people should see what could be freed but not act on it.
+
+When disabled or not configured, people can remove what ARK Cleanup suggests (within the other policies).</string>
+
+      <string id="MaxTier">Cards shown</string>
+      <string id="MaxTier_Help">Limits which of ARK Cleanup's three cards appear.
+
+1 – Safe to clean: temporary files and caches that rebuild on their own.
+2 – Safe to clean and Easy to get back: also installers, developer packages, duplicates, files already in OneDrive.
+3 – All three: also large files, old downloads, virtual machines and other items only the owner can judge (default).
+
+Suggestions above the chosen card are not shown at all, on screen or in reports.</string>
+      <string id="Tier1">1 – Safe to clean only</string>
+      <string id="Tier2">2 – Up to Easy to get back</string>
+      <string id="Tier3">3 – All three cards</string>
+
+      <string id="AllowSystemCleanup">Allow Windows-level clean-ups</string>
+      <string id="AllowSystemCleanup_Help">Controls the Windows page: Windows Update leftovers, the previous version of Windows, the component store (DISM), memory dumps, error reports, old logs, restore points, the hibernation file and older driver packages. These run in an elevated helper after a UAC prompt.
+
+When disabled, these tasks are refused (measuring is still allowed) and ARK Cleanup points people to Windows' own Settings pages instead.
+
+Enabled or not configured: allowed. The Microsoft Store edition never elevates, whatever this policy says.</string>
+
+      <string id="AllowPermanentDelete">Allow deleting straight away</string>
+      <string id="AllowPermanentDelete_Help">When disabled, everything outside "Safe to clean" goes to the Recycle Bin and the "Delete now" choice is unavailable. Items too large for the Recycle Bin are then skipped, never deleted.
+
+"Safe to clean" items (caches and temporary files) are always deleted straight away; moving them to the Recycle Bin would free nothing.
+
+Enabled or not configured: people choose.</string>
+
+      <string id="AllowUninstall">Allow starting app uninstallers</string>
+      <string id="AllowUninstall_Help">The Apps page suggests apps nobody has opened from Start, the taskbar or the desktop in months and offers each app's own uninstaller. When disabled, the suggestion is still shown but there is no Uninstall button.
+
+ARK Cleanup never uninstalls anything itself.</string>
+
+      <string id="AllowProfileCleanup">Allow removing unused user profiles</string>
+      <string id="AllowProfileCleanup_Help">For shared and managed PCs. When enabled, the Windows page offers to remove user profiles of real (domain or local) accounts that are not signed in and have not been used for the given number of days. Profiles are removed through Win32_UserProfile, which removes the folder and the registry entries, as Windows' own User Profiles dialog does. The profile of the person running ARK Cleanup, loaded profiles and special system profiles are never removed.
+
+Disabled or not configured: never offered.</string>
+
+      <string id="DisabledRules">Suggestions never made</string>
+      <string id="DisabledRules_Help">Rules or categories ARK Cleanup never suggests. One per line, for example:
+
+dev.nuget.packages     a single rule
+dev.*                  every rule starting with "dev."
+duplicate              a whole category
+
+`ark-cleanup-cli rules` lists every rule id.</string>
+
+      <string id="ExcludedPaths">Folders never looked in</string>
+      <string id="ExcludedPaths_Help">Folders ARK Cleanup never scans or removes from. One per line; environment variables are expanded, for example %USERPROFILE%\Source or D:\Data.</string>
+
+      <string id="AllowMoveToDrive">Allow moving files to a drive</string>
+      <string id="AllowMoveToDrive_Help">"Move to a drive" copies the files people choose to a drive, checks each copy with SHA-256, and only then removes the file from the PC. A drive is one of: a drive plugged into the PC (USB); a drive on the home network (a router's USB drive or a NAS, over SMB or FTP); a cloud folder on the PC that its own sync app keeps (OneDrive, Dropbox, Google Drive); or an FTP server whose address the person types. Every moved file is written to the audit log with its destination.
+
+By itself ARK Cleanup connects only to private, link-local and loopback addresses. It looks for drives only when the person clicks Find my drive, and then only at the PC's default gateway (TCP 445 and 21) and the drives Windows already has mapped. A connection leaves the home network only for an FTP server the person typed and confirmed; "Allow FTP servers beyond the home network" turns that off. ARK Cleanup never signs in to a cloud: files put into a cloud folder are uploaded by that folder's own sync app; "Allow cloud folders" turns that off.
+
+This setting is the master switch: when it is disabled, cloud folders, servers beyond home, "Back up by itself" and "Make room by itself" are off too.
+
+When "Allow deleting straight away" is disabled, a moved file's original goes to the Recycle Bin instead of being deleted.
+
+Disabled: the "Move to a drive" button and choice are not shown. Enabled or not configured: allowed.</string>
+
+      <string id="AllowFtp">Allow FTP drives</string>
+      <string id="AllowFtp_Help">Many routers share their USB drive over FTP. ARK Cleanup always uses passive mode and switches to TLS (FTPS) whenever the server offers it; a router that offers only plain FTP is used unencrypted, and the person is told so.
+
+Disabled: only drives plugged into the PC and SMB shares can be used. Enabled or not configured: allowed.</string>
+
+      <string id="RequireFtps">Require encrypted FTP</string>
+      <string id="RequireFtps_Help">When enabled, an FTP drive is used only when it accepts TLS (explicit FTPS, AUTH TLS). A server that offers only plain FTP is refused. Has no effect when "Allow FTP drives" is disabled.
+
+Disabled or not configured: plain FTP is allowed on the home network, and beyond it only after the person has read a warning and agreed.</string>
+
+      <string id="AllowedDestinations">Drives files may be moved to</string>
+      <string id="AllowedDestinations_Help">The only drives "Move to a drive" may use. One per line:
+
+usb               any drive plugged into the PC
+cloud             any cloud folder on the PC (OneDrive, Dropbox, Google Drive)
+192.168.1.20      one address
+192.168.1.*       a range (* and ? are wildcards)
+nas.home.arpa     a name (it must still resolve to a home-network address)
+files.example.com a server beyond the home network (also needs "Allow FTP servers beyond the home network")
+
+When set, anything not listed is refused, including drives plugged into the PC unless "usb" is listed and cloud folders unless "cloud" is listed. Not configured: any drive plugged in or on the home network, any cloud folder on the PC, and any FTP server the person types.</string>
+
+      <string id="AllowCloudFolders">Allow cloud folders</string>
+      <string id="AllowCloudFolders_Help">A cloud folder on the PC (OneDrive, OneDrive for work or school, Dropbox, Google Drive) can be chosen as the drive. ARK Cleanup only writes files into an "ARK Cleanup" folder inside it; the folder's own sync app uploads them. ARK Cleanup never signs in to the cloud, holds no token and opens no connection to it. Only folders the sync apps themselves registered are offered; a path cannot be typed.
+
+After a file has been moved there, ARK Cleanup asks Windows to keep it online-only, so its room comes back once the sync app has uploaded it.
+
+Disabled: no cloud folder is offered, and a remembered one is refused. Enabled or not configured: allowed.</string>
+
+      <string id="AllowServersBeyondHome">Allow FTP servers beyond the home network</string>
+      <string id="AllowServersBeyondHome_Help">An FTP server the person types (for example ftp://files.example.com) that is not on the home network can be chosen as the drive. This is the only way ARK Cleanup opens a connection off the home network, and it never does so by itself: "Find my drive" still looks only at the home network.
+
+ARK Cleanup asks such a server for TLS first and checks its certificate against the name and Windows' trusted roots. A certificate that cannot be checked is used only after the person has read a warning and agreed; ARK Cleanup then remembers that certificate and stops if it ever changes. A server that does not encrypt is used only after a second warning, and never when "Require encrypted FTP" is enabled. File sharing (SMB) never leaves the home network.
+
+Disabled: a typed address must be on the home network, as before. Enabled or not configured: allowed. Has no effect when "Allow FTP drives" is disabled.</string>
+
+      <string id="AllowBackup">Allow "Back up by itself"</string>
+      <string id="AllowBackup_Help">"Back up by itself" copies new photos and videos (or everything) in folders the person chooses to one drive, checks every copy, and removes nothing from the PC. In the installed (MSI) and portable editions a scheduled task of the signed-in person ("ARK Cleanup\Back up by itself", never elevated) wakes it every 15 minutes and at sign-in, on AC power unless the person allows battery; it exits at once when no backup is due (at most one an hour). The MSIX editions back up only while the app is open. Every run that copied something, and every file that failed, is written to the audit log.
+
+Disabled: the section is not shown, a backup that was on stops, and its scheduled task is removed the next time the app starts. Enabled or not configured: allowed.</string>
+
+      <string id="AllowMakeRoom">Allow "Make room by itself"</string>
+      <string id="AllowMakeRoom_Help">"Make room by itself" removes originals that "Back up by itself" has already copied: after 30 days on the drive, only when the PC is almost full, or as soon as its copy has been checked. It is off until the person turns it on. A file is removed only after its copy has been read back from the drive again and found identical to the original, and only if it lies in a folder chosen for the backup. Every removal is written to the audit log with its destination.
+
+When "Allow deleting straight away" is disabled, these originals go to the Recycle Bin instead of being deleted.
+
+Disabled: neither the choice nor "Make room now" is shown, and nothing is removed after a backup. Enabled or not configured: allowed. Has no effect in report-only mode, where nothing is ever removed.</string>
+
+      <string id="AuditLogPath">Central audit log folder</string>
+      <string id="AuditLogPath_Help">Every removal, every file moved to a drive and every Windows-level task is always logged on the PC (%LOCALAPPDATA%\ARK Cleanup\audit, JSON Lines). When this is set, each record is also appended to [folder]\[computer name].jsonl, for example on a file share writable by the users: \\server\ark-cleanup-audit$.
+
+Summaries also go to the Application event log (source "ARK Cleanup") when ARK Cleanup was installed with the MSI.</string>
+
+      <string id="TempMinAgeDays">Temporary files: minimum age (days)</string>
+      <string id="TempMinAgeDays_Help">Temporary files are only suggested when nothing in them changed (or arrived) for this many days. Default: 2.</string>
+      <string id="LargeFileMB">Big file size (MB)</string>
+      <string id="LargeFileMB_Help">Files from this size are suggested in "Worth a look". Default: 500.</string>
+      <string id="StaleDays">Forgotten downloads (days)</string>
+      <string id="StaleDays_Help">A download untouched this long is suggested in "Worth a look". Default: 180.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="MaxTier">
+        <dropdownList refId="MaxTierValue" defaultItem="2" noSort="true">Show cards up to:</dropdownList>
+      </presentation>
+      <presentation id="AllowProfileCleanup">
+        <decimalTextBox refId="ProfileMaxAgeDaysValue" defaultValue="180" spinStep="30">Unused for at least (days):</decimalTextBox>
+      </presentation>
+      <presentation id="DisabledRules">
+        <listBox refId="DisabledRulesList">Rule ids, prefixes ending in * or categories:</listBox>
+      </presentation>
+      <presentation id="ExcludedPaths">
+        <listBox refId="ExcludedPathsList">Folders:</listBox>
+      </presentation>
+      <presentation id="AllowedDestinations">
+        <listBox refId="AllowedDestinationsList">Drives (usb, addresses or names, * and ? allowed):</listBox>
+      </presentation>
+      <presentation id="AuditLogPath">
+        <textBox refId="AuditLogPathValue">
+          <label>Folder (UNC path):</label>
+        </textBox>
+      </presentation>
+      <presentation id="TempMinAgeDays">
+        <decimalTextBox refId="TempMinAgeDaysValue" defaultValue="2">Days:</decimalTextBox>
+      </presentation>
+      <presentation id="LargeFileMB">
+        <decimalTextBox refId="LargeFileMBValue" defaultValue="500" spinStep="50">MB:</decimalTextBox>
+      </presentation>
+      <presentation id="StaleDays">
+        <decimalTextBox refId="StaleDaysValue" defaultValue="180" spinStep="30">Days:</decimalTextBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

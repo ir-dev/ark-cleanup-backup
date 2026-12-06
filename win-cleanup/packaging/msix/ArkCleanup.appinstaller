@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  App Installer file for the organisation MSIX: put ArkCleanup.msixbundle and this file on an HTTPS site or file share,
+  and PCs that installed from it check for updates on launch. build.ps1 -AppInstallerUri fills $URI$ and $VERSION$.
+-->
+<AppInstaller xmlns="http://schemas.microsoft.com/appx/appinstaller/2018" Version="$VERSION$" Uri="$URI$/ArkCleanup.appinstaller">
+  <MainBundle Name="$IDENTITY_NAME$" Publisher="$PUBLISHER$" Version="$VERSION$" Uri="$URI$/ARK-Cleanup-$VERSION$.msixbundle" />
+  <UpdateSettings>
+    <OnLaunch HoursBetweenUpdateChecks="24" ShowPrompt="false" UpdateBlocksActivation="false" />
+    <AutomaticBackgroundTask />
+  </UpdateSettings>
+</AppInstaller>

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Everything that talks to Windows: file facts (allocated size, reparse tags, hard links), the Recycle Bin,
+    known folders, Group Policy, the event log, Restart Manager, the system inspector and the elevated tasks.
+    It targets plain net10.0 so the whole solution builds on any OS; every type here is Windows-only at run time
+    ([assembly: SupportedOSPlatform("windows")]) and callers check OperatingSystem.IsWindows() first.
+  -->
+  <PropertyGroup>
+    <RootNamespace>ArkCleanup.Windows</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ArkCleanup.Core\ArkCleanup.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ArkCleanup.Core.Tests" />
+  </ItemGroup>
+</Project>

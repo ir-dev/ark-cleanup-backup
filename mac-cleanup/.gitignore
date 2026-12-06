@@ -1,0 +1,5 @@
+# build outputs (packaging/macos/build.sh, uv build)
+build/
+dist/
+*.egg-info/
+.venv/

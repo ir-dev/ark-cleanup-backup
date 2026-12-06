@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>ArkCleanup.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);CA1707;CA1849;CA2201;CA1861;CA1826;CA1860;xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ArkCleanup.Core\ArkCleanup.Core.csproj" />
+    <ProjectReference Include="..\..\src\ArkCleanup.Windows\ArkCleanup.Windows.csproj" />
+    <ProjectReference Include="..\..\tools\MsixPack\MsixPack.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Written by ../../../move-spec/make_vectors.py from the Python reference rules; never edit by hand. -->
+    <None Include="move-vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

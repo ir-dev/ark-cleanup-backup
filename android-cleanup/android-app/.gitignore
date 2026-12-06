@@ -1,0 +1,24 @@
+# build output and local machine state
+.gradle/
+.kotlin/
+build/
+/app/build/
+/captures/
+local.properties
+.idea/
+*.iml
+.DS_Store
+.externalNativeBuild/
+.cxx/
+
+# signing: the upload key and its passwords never go into git
+keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# every-screen pictures from tools/screenshots.sh (the eight for the store are kept, in store/screenshots)
+/build/
+
+# finished releases from tools/release.sh: the bundle, the APK and the mapping file, kept on this computer
+/dist/

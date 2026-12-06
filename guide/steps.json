@@ -1,0 +1,14 @@
+{
+  "about": "Captions of the set-up video. The six steps must match move-spec/SPEC.md (Wording, Set-up guide) word for word; change them there first.",
+  "title": "Use a drive on your router",
+  "intro": "Six steps, about a minute.",
+  "steps": [
+    { "title": "Find the USB port on your router.", "text": "It is usually on the back. A blue port (USB 3) is faster." },
+    { "title": "Plug in your drive.", "text": "A large hard disk may need its own power supply. exFAT or NTFS formats hold files over 4 GB, if your router supports them." },
+    { "title": "Turn on sharing for the drive.", "text": "Open your router's app or settings page and switch on USB sharing. It may be called Storage sharing, File sharing or Network drive." },
+    { "title": "Come back to ARK Cleanup on the same Wi-Fi.", "text": "Then tap Find my drive." },
+    { "title": "Sign in if asked.", "text": "Use the sharing user name and password from your router, not the Wi-Fi password. Some routers need none." },
+    { "title": "Choose files and tap Move to a drive.", "text": "Each file is copied, checked, and only then removed here." }
+  ],
+  "end": { "title": "That's it.", "text": "Your files are safe on your drive, and the space is free again." }
+}

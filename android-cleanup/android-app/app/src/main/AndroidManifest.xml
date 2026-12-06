@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Move to a drive (move-spec/SPEC.md, NETWORK-STORAGE.md "Android"). The whole list is checked: tools/release.sh,
+         tools/smoke_release.py and FlowTest fail on any permission not in their allowlist.
+         INTERNET: Android's only way to open any connection, even to a drive in the same house. A drive at home is
+           reached through net/LanGuard.kt, which refuses any address outside the home network and ties sockets to the
+           Wi-Fi. A connection leaves the home network only for a drive the person chose: an FTP server they typed and
+           accepted (LanGuard's "beyond" gate: that one server), or OneDrive / Dropbox after they signed in
+           (net/Cloud.kt: those clouds' own hosts). Back up by itself needed no new permission: its schedule is
+           WorkManager's (WAKE_LOCK and RECEIVE_BOOT_COMPLETED below were already there for the daily visit), and
+           ACCESS_NETWORK_STATE tells Wi-Fi from mobile data.
+         RUN_USER_INITIATED_JOBS: a move the person started carries on with the screen off (Android 14+).
+         ACCESS_WIFI_STATE: signal and link speed for the estimate, Android 8-11 only; never the Wi-Fi's name.
+         Not added for it: location (the Wi-Fi's name is never read; the location lines below are the device check-up's
+         GPS test only), NEARBY_WIFI_DEVICES, READ_MEDIA_*, FOREGROUND_SERVICE_*, CHANGE_WIFI_MULTICAST_STATE (mDNS goes
+         through Android's NsdManager), CHANGE_NETWORK_STATE. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" android:maxSdkVersion="30" />
+    <!-- TODO(target 37, ~2027): Android 17 adds ACCESS_LOCAL_NETWORK ("Nearby devices") for talking to devices at home.
+         Add it in the update that targets API 37, ask for it the first time Find my drive is tapped (after an explanation),
+         offer Android 17's own device picker first, and add it to the three allowlists. Not declared before then. -->
+
+    <!-- Storage. Android 11+: the "All files access" switch. Android 8-10: the classic permission. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" tools:ignore="ScopedStorage" />
+
+    <!-- The Apps list: sizes and "last opened" (a switch the person turns on in Settings), and Android's own uninstall dialog. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- "A check finished", reminders, "nearly full". -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Care tools and the device check-up. Each is asked for only when its tool is started. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- The background library declares this for long-running work in a foreground service, which ARK Cleanup never uses
+         (decision 3: long moves use a user-initiated job on Android 14+, and WorkManager steps before that), so it is taken out. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+
+    <!-- None of the hardware is required: a phone without NFC or a tablet without GPS still gets ARK Cleanup. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- The Apps list shows apps that have an icon in the launcher; that needs no broad package visibility. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".ArkCleanupApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.ArkCleanup"
+        tools:targetApi="36">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- A cloud sign-in comes back here from the person's browser (OAuth 2 with PKCE; data/Clouds.kt). It only
+             passes the answer on to MainActivity, which drops it unless it carries the `state` this phone made. -->
+        <activity
+            android:name=".ui.OAuthReturnActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}" android:host="oauth" />
+            </intent-filter>
+        </activity>
+
+        <!-- Move to a drive on Android 14+: the user-initiated data transfer job (data/MoveRunner.kt). -->
+        <service
+            android:name=".data.MoveJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- WorkManager starts from ArkCleanupApp (Configuration.Provider) instead, so that its job numbers keep clear of
+             the move job's (MoveJob.ID). -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data android:name="androidx.work.WorkManagerInitializer" android:value="androidx.startup" tools:node="remove" />
+        </provider>
+
+        <!-- Lets "Open" and "Share" hand one file to another app, with read access to just that file. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

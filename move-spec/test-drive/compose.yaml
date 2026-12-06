@@ -1,0 +1,28 @@
+# The test drive for "Move to a drive" (move-spec/SPEC.md). Everything is reached through Toxiproxy so a test can
+# slow a connection down or cut it in the middle of a file. Start: ./rig.sh up    Stop: ./rig.sh down
+name: ark-test-drive
+services:
+  samba:
+    build: ./samba
+    restart: unless-stopped
+    tmpfs: ["/shares/small:size=64m,mode=1777"]
+  samba1:
+    build: ./samba
+    restart: unless-stopped
+    environment: { SMB_MIN: NT1, SMB_MAX: NT1, SMB_NTLM: "yes" }
+  ftp:
+    build: ./ftp
+    init: true          # vsftpd as PID 1 exits after the first session
+    restart: unless-stopped
+    tmpfs: ["/home/ark/small:size=64m,mode=1777"]
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.9.0
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes: ["./toxiproxy.json:/config/toxiproxy.json:ro"]
+    depends_on: [samba, samba1, ftp]
+    ports:
+      - "8474:8474"
+      - "1445:1445"
+      - "1446:1446"
+      - "2121:2121"
+      - "30000-30009:30000-30009"

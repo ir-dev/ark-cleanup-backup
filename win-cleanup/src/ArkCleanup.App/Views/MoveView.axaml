@@ -1,0 +1,309 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ArkCleanup.App.ViewModels"
+             xmlns:mv="using:ArkCleanup.Moving"
+             xmlns:c="using:ArkCleanup.App.Controls"
+             xmlns:sys="using:System"
+             x:Class="ArkCleanup.App.Views.MoveView"
+             x:DataType="vm:MoveViewModel">
+  <!-- "Move to a drive" (move-spec/SPEC.md): pick → sign in → check → moving → done, and the set-up guide. -->
+  <Border Classes="card" Padding="28,24">
+    <Grid RowDefinitions="Auto,*">
+      <Button Grid.Row="0" Classes="link" HorizontalAlignment="Right" Content="{x:Static mv:MoveWords.Close}" Command="{Binding CloseCommand}"
+              IsVisible="{Binding !IsBusy}" Margin="0,-8,-8,0" />
+      <Panel Grid.Row="1">
+
+        <!-- pick a drive -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsPick}">
+          <TextBlock Classes="h1" Text="{x:Static mv:MoveWords.PickTitle}" />
+          <TextBlock Classes="muted" Text="{Binding SelectionText}" />
+          <Border Classes="warn" IsVisible="{Binding HasProblem}">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding ProblemTitle}" FontWeight="SemiBold" IsVisible="{Binding HasProblemTitle}" />
+              <TextBlock Text="{Binding ProblemText}" />
+            </StackPanel>
+          </Border>
+
+          <TextBlock Classes="h3" Margin="0,8,0,0" Text="{x:Static mv:MoveWords.PluggedInTitle}" />
+          <TextBlock Classes="muted small wrap" Text="{x:Static mv:MoveWords.PluggedInText}" />
+          <ItemsControl ItemsSource="{Binding PluggedIn}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DriveChoiceViewModel">
+                <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,3"
+                        Command="{Binding $parent[UserControl].((vm:MoveViewModel)DataContext).PickCommand}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Label}">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted small" Text="{Binding Detail}" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Classes="h3" Margin="0,8,0,0" Text="{x:Static mv:MoveWords.RouterTitle}" />
+          <TextBlock Classes="muted small wrap" Text="{x:Static mv:MoveWords.RouterText}" />
+          <ItemsControl ItemsSource="{Binding Network}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DriveChoiceViewModel">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                  <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                          Command="{Binding $parent[UserControl].((vm:MoveViewModel)DataContext).PickCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Label}">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                      <TextBlock Classes="muted small" Text="{Binding Detail}" />
+                    </StackPanel>
+                  </Button>
+                  <Button Grid.Column="1" Classes="link" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="{Binding Remembered}"
+                          Content="{x:Static mv:MoveWords.ForgetDrive}"
+                          Command="{Binding $parent[UserControl].((vm:MoveViewModel)DataContext).ForgetCommand}" CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Button Classes="primary" Content="{x:Static mv:MoveWords.FindButton}" Command="{Binding FindCommand}" IsEnabled="{Binding !IsSearching}" />
+            <TextBlock Classes="muted" VerticalAlignment="Center" Text="{x:Static mv:MoveWords.Searching}" IsVisible="{Binding IsSearching}" />
+          </StackPanel>
+          <StackPanel Spacing="2" IsVisible="{Binding NothingFound}">
+            <TextBlock FontWeight="SemiBold" Text="{x:Static mv:MoveWords.NothingFoundTitle}" />
+            <TextBlock Classes="muted small wrap" Text="{x:Static mv:MoveWords.NothingFoundText}" />
+          </StackPanel>
+
+          <TextBlock Classes="h3" Margin="0,8,0,0" Text="{x:Static mv:MoveWords.TypeTitle}" />
+          <TextBox Text="{Binding Address}" PlaceholderText="{x:Static mv:MoveWords.TypeText}" MaxWidth="420" HorizontalAlignment="Left" Width="420"
+                   AutomationProperties.Name="{x:Static mv:MoveWords.TypeTitle}">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding FindCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <Button Classes="link" HorizontalAlignment="Left" Margin="0,6,0,0" Content="{x:Static mv:MoveWords.HowLink}" Command="{Binding ShowGuideCommand}" />
+        </StackPanel>
+
+        <!-- sign in -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsSignIn}">
+          <TextBlock Classes="h1 wrap" Text="{Binding SignInTitle}" />
+          <TextBlock Classes="muted wrap" Text="{x:Static mv:MoveWords.SignInText}" />
+          <StackPanel Spacing="8" IsVisible="{Binding IsFtpSignIn}" MaxWidth="360" HorizontalAlignment="Left" Width="360">
+            <TextBox Text="{Binding User}" PlaceholderText="{x:Static mv:MoveWords.UserName}" AutomationProperties.Name="{x:Static mv:MoveWords.UserName}" />
+            <TextBox Text="{Binding Password}" PasswordChar="•" PlaceholderText="{x:Static mv:MoveWords.Password}" AutomationProperties.Name="{x:Static mv:MoveWords.Password}">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding SignInCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+          </StackPanel>
+          <CheckBox IsChecked="{Binding Remember}" Content="{x:Static mv:MoveWords.Remember}" />
+          <Border Classes="warn" IsVisible="{Binding HasSignInError}"><TextBlock Text="{Binding SignInError}" /></Border>
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Back}" Command="{Binding BackCommand}" IsEnabled="{Binding !IsBusy}" />
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Guest}" Command="{Binding GuestCommand}" IsEnabled="{Binding !IsBusy}" />
+            <Button Classes="primary big" Content="{x:Static mv:MoveWords.SignIn}" Command="{Binding SignInCommand}" IsEnabled="{Binding !IsBusy}" IsDefault="True" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- FTP: choose the folder (SPEC.md "The person chooses the folder"). Nothing is written while looking around. -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsFolder}">
+          <TextBlock Classes="h1 wrap" Text="{Binding FolderTitle}" />
+          <TextBlock Classes="muted wrap" Text="{x:Static mv:MoveWords.FolderText}" />
+          <TextBlock Classes="wrap" FontWeight="Bold" Margin="0,4,0,0" Text="{Binding FolderWhere}" />
+          <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,3"
+                      Command="{Binding UpFolderCommand}" IsVisible="{Binding CanGoUp}" IsEnabled="{Binding !IsBusy}"
+                      AutomationProperties.Name="{x:Static mv:MoveWords.FolderUp}">
+                <TextBlock Text="{x:Static mv:MoveWords.FolderUp}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+              </Button>
+              <ItemsControl ItemsSource="{Binding Folders}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="sys:String">
+                    <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,3"
+                            Command="{Binding $parent[UserControl].((vm:MoveViewModel)DataContext).OpenFolderCommand}" CommandParameter="{Binding}"
+                            IsEnabled="{Binding !$parent[UserControl].((vm:MoveViewModel)DataContext).IsBusy}"
+                            AutomationProperties.Name="{Binding}">
+                      <TextBlock Text="{Binding}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="muted small" Margin="0,4" Text="{x:Static mv:MoveWords.FolderNone}" IsVisible="{Binding NoFolders}" />
+            </StackPanel>
+          </ScrollViewer>
+          <TextBlock Classes="muted small wrap" Text="{x:Static mv:MoveWords.FolderHere}" IsVisible="{Binding FolderHasArk}" />
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsNewFolder}">
+            <TextBox Width="320" MaxLength="120" Text="{Binding NewFolderName}" PlaceholderText="{x:Static mv:MoveWords.FolderNewName}"
+                     AutomationProperties.Name="{x:Static mv:MoveWords.FolderNewName}">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding CreateFolderCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+            <Button Classes="ghost" Content="{x:Static mv:MoveWords.FolderCreate}" Command="{Binding CreateFolderCommand}" IsEnabled="{Binding !IsBusy}" />
+            <Button Classes="link" VerticalAlignment="Center" Content="{x:Static mv:MoveWords.Cancel}" Command="{Binding CancelNewFolderCommand}" IsEnabled="{Binding !IsBusy}" />
+          </StackPanel>
+          <Border Classes="warn" IsVisible="{Binding HasFolderError}"><TextBlock Classes="wrap" Text="{Binding FolderError}" /></Border>
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Back}" Command="{Binding BackCommand}" IsEnabled="{Binding !IsBusy}" />
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.FolderNew}" Command="{Binding NewFolderCommand}" IsVisible="{Binding !IsNewFolder}" IsEnabled="{Binding !IsBusy}" />
+            <!-- Not the default button while a new folder is being named: Enter there means Create. -->
+            <Button Classes="primary big" Content="{x:Static mv:MoveWords.FolderUse}" Command="{Binding UseFolderCommand}" IsEnabled="{Binding !IsBusy}"
+                    IsDefault="{Binding !IsNewFolder}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- checking -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsChecking}">
+          <TextBlock Classes="h1" Text="{x:Static mv:MoveWords.CheckTitle}" />
+          <ItemsControl ItemsSource="{Binding CheckLines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="sys:String">
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                  <PathIcon Data="{StaticResource IconCheck}" Width="14" Height="14" Foreground="{DynamicResource Tier1Brush}" />
+                  <TextBlock Text="{Binding}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <ProgressBar Classes="meter" IsIndeterminate="True" />
+        </StackPanel>
+
+        <!-- ready -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsReady}">
+          <TextBlock Classes="h1" Text="{Binding SelectionText}" />
+          <ItemsControl ItemsSource="{Binding CheckLines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="sys:String">
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                  <PathIcon Data="{StaticResource IconCheck}" Width="14" Height="14" Foreground="{DynamicResource Tier1Brush}" />
+                  <TextBlock Text="{Binding}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="big" Text="{Binding EstimateText}" IsVisible="{Binding EstimateText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ItemsControl ItemsSource="{Binding Notes}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="sys:String"><TextBlock Classes="muted small wrap" Text="{Binding}" Margin="0,2" /></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Classes="warn" IsVisible="{Binding DeviceFull}">
+            <StackPanel Spacing="4">
+              <TextBlock FontWeight="SemiBold" Text="{x:Static mv:MoveWords.DeviceFullTitle}" />
+              <TextBlock Text="{x:Static mv:MoveWords.DeviceFullText}" />
+              <Button Classes="ghost" HorizontalAlignment="Left" Content="{x:Static mv:MoveWords.CleanScraps}" Command="{Binding CleanScrapsCommand}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="warn" IsVisible="{Binding TooSmall}">
+            <StackPanel Spacing="6">
+              <TextBlock FontWeight="SemiBold" Text="{Binding TooSmallText}" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="ghost" Content="{x:Static mv:MoveWords.ChooseBiggest}" Command="{Binding ChooseBiggestCommand}" />
+                <Button Classes="ghost" Content="{x:Static mv:MoveWords.PickAgain}" Command="{Binding PickAgainCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Back}" Command="{Binding BackCommand}" />
+            <Button Classes="primary big" Content="{Binding StartText}" Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" IsDefault="True" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- moving -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsMoving}">
+          <TextBlock Classes="h1 wrap" Text="{Binding MovingTitle}" />
+          <ProgressBar Classes="meter" Minimum="0" Maximum="1" Value="{Binding ProgressValue}" />
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <TextBlock Text="{Binding EtaText}" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" Text="{Binding SpeedText}" />
+          </StackPanel>
+          <Border Classes="banner" IsVisible="{Binding WaitingForDrive}">
+            <StackPanel Spacing="2">
+              <TextBlock FontWeight="SemiBold" Text="{x:Static mv:MoveWords.DriveGoneTitle}" />
+              <TextBlock Classes="wrap" Text="{x:Static mv:MoveWords.DriveGoneText}" />
+            </StackPanel>
+          </Border>
+          <ItemsControl ItemsSource="{Binding Advice}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="sys:String">
+                <Border Classes="warn"><TextBlock Text="{Binding}" /></Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Classes="warn" IsVisible="{Binding ProblemText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <TextBlock Text="{Binding ProblemText}" />
+          </Border>
+          <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MoveRowViewModel">
+                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Classes="muted small" Margin="12,0" VerticalAlignment="Center" Text="{Binding SizeText}" />
+                    <TextBlock Grid.Column="2" Classes="small" FontWeight="SemiBold"
+                               Foreground="{DynamicResource WarnBrush}" IsVisible="{Binding IsProblem}" Text="{Binding StateText}" MaxWidth="300" TextWrapping="Wrap" />
+                    <TextBlock Grid.Column="2" Classes="small muted" IsVisible="{Binding !IsProblem}" Text="{Binding StateText}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Stop}" Command="{Binding StopCommand}" IsEnabled="{Binding !IsBusy}" />
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Pause}" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
+            <Button Classes="primary big" Content="{x:Static mv:MoveWords.CarryOn}" Command="{Binding CarryOnCommand}" IsVisible="{Binding CanCarryOn}" IsEnabled="{Binding !IsBusy}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- done -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsDone}">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <PathIcon Data="{StaticResource IconCheck}" Width="26" Height="26" Foreground="{DynamicResource Tier1Brush}" />
+            <TextBlock Classes="h1" Text="{Binding DoneTitle}" />
+          </StackPanel>
+          <TextBlock Classes="wrap" Text="{Binding DoneText}" />
+          <ItemsControl ItemsSource="{Binding Stayed}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="sys:String"><TextBlock Classes="muted wrap" Text="{Binding}" Margin="0,2" /></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Classes="primary big" Content="{x:Static mv:MoveWords.Done}" Command="{Binding CloseCommand}" IsDefault="True" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- set-up guide: the animated WebP (frame by frame), and the numbered steps beneath it, always -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsGuide}">
+          <TextBlock Classes="h1" Text="{x:Static mv:MoveWords.GuideTitle}" />
+          <Button Classes="link" HorizontalAlignment="Left" Content="{x:Static mv:MoveWords.GuideVideo}" Command="{Binding WatchVideoCommand}">
+            <Button.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="HasVideo" />
+                <Binding Path="!ShowVideo" />
+              </MultiBinding>
+            </Button.IsVisible>
+          </Button>
+          <Border CornerRadius="12" ClipToBounds="True" IsVisible="{Binding ShowVideo}" HorizontalAlignment="Center" MaxHeight="340">
+            <c:AnimatedWebp Source="{x:Static vm:MoveViewModel.GuideVideo}" AutomationProperties.Name="{x:Static mv:MoveWords.GuideTitle}" />
+          </Border>
+          <ItemsControl ItemsSource="{Binding GuideSteps}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:GuideStepViewModel">
+                <Grid ColumnDefinitions="Auto,*" Margin="0,5">
+                  <Border Width="28" Height="28" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top">
+                    <TextBlock Text="{Binding Number}" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                    <TextBlock Classes="wrap" Text="{Binding Step}" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted small wrap" Text="{Binding Text}" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Back}" Command="{Binding BackCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Panel>
+    </Grid>
+  </Border>
+</UserControl>

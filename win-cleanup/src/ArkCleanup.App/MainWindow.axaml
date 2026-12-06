@@ -1,0 +1,129 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ArkCleanup.App.ViewModels"
+        xmlns:views="using:ArkCleanup.App.Views"
+        xmlns:mv="using:ArkCleanup.Moving"
+        x:Class="ArkCleanup.App.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="ARK Cleanup"
+        Icon="/Assets/ark-cleanup.ico"
+        Width="1240" Height="820" MinWidth="940" MinHeight="620"
+        WindowStartupLocation="CenterScreen">
+  <Grid RowDefinitions="Auto,*">
+    <!-- header -->
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="24,14,24,10">
+      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <!-- The ARK mark (Styles/ArkMark.axaml) and the ARK Harbour wordmark: ARK in the accent, the product name in ink. -->
+        <Viewbox Width="32" Height="32">
+          <Canvas Width="1000" Height="1000">
+            <Path Data="{StaticResource MarkHull}" Fill="{DynamicResource MarkHullBrush}" />
+            <Path Data="{StaticResource MarkKeel}" Fill="{DynamicResource MarkKeelBrush}" />
+          </Canvas>
+        </Viewbox>
+        <TextBlock FontSize="22" VerticalAlignment="Center" AutomationProperties.Name="ARK Cleanup">
+          <Run Text="ARK" FontWeight="ExtraBold" LetterSpacing="0.88" Foreground="{DynamicResource AccentBrush}" />
+          <Run Text=" Cleanup" FontWeight="Bold" LetterSpacing="-0.22" Foreground="{DynamicResource InkBrush}" />
+        </TextBlock>
+      </StackPanel>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Border Classes="pill" IsVisible="{Binding IsManaged}" ToolTip.Tip="{Binding ManagedText}">
+          <TextBlock Text="Managed by your organisation" />
+        </Border>
+        <Border Classes="pill" IsVisible="{Binding IsSample}" Background="{DynamicResource Tier2SoftBrush}">
+          <TextBlock Text="Sample PC: nothing of yours is touched" />
+        </Border>
+        <Button Classes="ghost" Content="Back to this PC" IsVisible="{Binding CanGoBackToPc}" Command="{Binding BackToThisPcCommand}" />
+        <Button Classes="primary" Content="Scan again" IsVisible="{Binding HasResult}" IsEnabled="{Binding !IsScanning}" Command="{Binding ScanCommand}" />
+      </StackPanel>
+    </Grid>
+
+    <Grid Grid.Row="1" ColumnDefinitions="224,*">
+      <!-- navigation -->
+      <DockPanel Grid.Column="0" Margin="14,6,8,16" LastChildFill="False">
+        <StackPanel DockPanel.Dock="Top" Spacing="4">
+          <Button Classes="nav" Classes.active="{Binding IsClean}" Command="{Binding ShowCleanCommand}" AutomationProperties.Name="Clean">
+            <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Data="{StaticResource IconClean}" /><TextBlock Text="Clean" Foreground="{Binding $parent[Button].Foreground}" /></StackPanel>
+          </Button>
+          <Button Classes="nav" Classes.active="{Binding IsSystem}" Command="{Binding ShowSystemCommand}" AutomationProperties.Name="Windows">
+            <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Data="{StaticResource IconWindows}" /><TextBlock Text="Windows" Foreground="{Binding $parent[Button].Foreground}" /></StackPanel>
+          </Button>
+          <Button Classes="nav" Classes.active="{Binding IsApps}" Command="{Binding ShowAppsCommand}" AutomationProperties.Name="Apps">
+            <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Data="{StaticResource IconApps}" /><TextBlock Text="Apps" Foreground="{Binding $parent[Button].Foreground}" /></StackPanel>
+          </Button>
+          <Button Classes="nav" Classes.active="{Binding IsInsights}" Command="{Binding ShowInsightsCommand}" AutomationProperties.Name="Insights">
+            <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Data="{StaticResource IconInsights}" /><TextBlock Text="Insights" Foreground="{Binding $parent[Button].Foreground}" /></StackPanel>
+          </Button>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="6">
+          <Button Classes="nav" Classes.active="{Binding IsSettings}" Command="{Binding ShowSettingsCommand}" AutomationProperties.Name="Settings">
+            <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Data="{StaticResource IconSettings}" /><TextBlock Text="Settings" Foreground="{Binding $parent[Button].Foreground}" /></StackPanel>
+          </Button>
+          <TextBlock Classes="muted small wrap" Margin="14,4,8,0" Text="{Binding EditionLabel}" />
+          <TextBlock Classes="muted small wrap" Margin="14,0,8,0" Text="Works offline. Nothing leaves this PC unless you move it to your own drive." />
+        </StackPanel>
+      </DockPanel>
+
+      <!-- page -->
+      <Grid Grid.Column="1">
+        <ScrollViewer x:Name="PageScroll" HorizontalScrollBarVisibility="Disabled">
+          <ContentControl Content="{Binding CurrentContent}" Margin="8,4,28,28">
+            <ContentControl.DataTemplates>
+              <DataTemplate DataType="vm:MainViewModel"><views:CleanView /></DataTemplate>
+              <DataTemplate DataType="vm:TierListViewModel"><views:TierView /></DataTemplate>
+              <DataTemplate DataType="vm:SystemPageViewModel"><views:SystemView /></DataTemplate>
+              <DataTemplate DataType="vm:AppsPageViewModel"><views:AppsView /></DataTemplate>
+              <DataTemplate DataType="vm:InsightsPageViewModel"><views:InsightsView /></DataTemplate>
+              <DataTemplate DataType="vm:SettingsPageViewModel"><views:SettingsView /></DataTemplate>
+            </ContentControl.DataTemplates>
+          </ContentControl>
+        </ScrollViewer>
+
+        <!-- sticky selection bar (tier lists) -->
+        <Border Classes="bar" IsVisible="{Binding ShowSelectionBar}" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,20,20" MinWidth="520">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Text="{Binding OpenList.SelectionText}" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="ghost big" Margin="24,0,0,0" Content="{x:Static mv:MoveWords.Action}" Command="{Binding MoveSelectedCommand}"
+                    IsVisible="{Binding CanMove}" IsEnabled="{Binding CanMoveSelected}" />
+            <Button Grid.Column="2" Classes="primary big" Margin="10,0,0,0" Content="Free up space" Command="{Binding FreeUpSelectedCommand}" IsEnabled="{Binding !IsReportOnly}" />
+          </Grid>
+        </Border>
+
+        <!-- a move running behind, or one that did not finish -->
+        <Border Classes="bar" IsVisible="{Binding HasMoveBanner}" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,20,20" MaxWidth="460">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="wrap" Text="{Binding MoveBannerText}" VerticalAlignment="Center" FontWeight="SemiBold" />
+            <Button Grid.Column="1" Classes="primary" Content="{Binding MoveBannerButton}" Margin="12,0,0,0" Command="{Binding OpenMoveCommand}" />
+          </Grid>
+        </Border>
+
+        <!-- toast -->
+        <Border Classes="bar" IsVisible="{Binding HasToast}" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,8,20,0" MaxWidth="640">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="wrap" Text="{Binding Toast}" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="link" Content="Close" Margin="12,0,0,0" Command="{Binding CloseToastCommand}" />
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <!-- confirmation sheet -->
+    <Panel Grid.RowSpan="2" IsVisible="{Binding Sheet, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
+      <ContentControl Content="{Binding Sheet}" HorizontalAlignment="Center" VerticalAlignment="Center" Width="600" Margin="24">
+        <ContentControl.DataTemplates>
+          <DataTemplate DataType="vm:ConfirmViewModel"><views:ConfirmView /></DataTemplate>
+        </ContentControl.DataTemplates>
+      </ContentControl>
+    </Panel>
+
+    <!-- move to a drive -->
+    <Panel Grid.RowSpan="2" IsVisible="{Binding Move, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Center">
+        <ContentControl Content="{Binding Move}" HorizontalAlignment="Center" Width="680" Margin="24">
+          <ContentControl.DataTemplates>
+            <DataTemplate DataType="vm:MoveViewModel"><views:MoveView /></DataTemplate>
+          </ContentControl.DataTemplates>
+        </ContentControl>
+      </ScrollViewer>
+    </Panel>
+  </Grid>
+</Window>

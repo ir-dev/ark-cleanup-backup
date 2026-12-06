@@ -1,0 +1,88 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ArkCleanup.App.ViewModels"
+             xmlns:c="using:ArkCleanup.App.Controls"
+             x:Class="ArkCleanup.App.Views.CleanView"
+             x:DataType="vm:MainViewModel">
+  <StackPanel Spacing="18">
+    <Border Classes="banner" IsVisible="{Binding IsManaged}">
+      <TextBlock Classes="wrap" Text="{Binding ManagedText}" />
+    </Border>
+
+    <!-- hero: how full the drive is, and one sentence -->
+    <Border Classes="card" Padding="28,26">
+      <Grid ColumnDefinitions="Auto,*">
+        <Grid Width="156" Height="156" VerticalAlignment="Center">
+          <c:RingGauge Value="{Binding UsedFraction}" Thickness="13" Track="{DynamicResource SoftBrush}" Fill="{DynamicResource Tier1Brush}"
+                       Warn="{DynamicResource Tier2Brush}" Full="{DynamicResource WarnBrush}" />
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+            <TextBlock Text="{Binding RingText}" FontSize="34" FontWeight="Bold" HorizontalAlignment="Center" />
+            <TextBlock Classes="muted small" Text="used" HorizontalAlignment="Center" />
+          </StackPanel>
+        </Grid>
+        <StackPanel Grid.Column="1" Margin="30,0,0,0" VerticalAlignment="Center" Spacing="8">
+          <TextBlock Classes="h1 wrap" Text="{Binding Headline}" />
+          <TextBlock Classes="muted wrap" FontSize="16" Text="{Binding SubHeadline}" />
+          <TextBlock Classes="muted small" Text="{Binding DriveLine}" />
+          <StackPanel IsVisible="{Binding IsScanning}" Spacing="6" Margin="0,8,0,0">
+            <ProgressBar IsIndeterminate="True" Classes="meter" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="small" Text="{Binding ScanPhase}" />
+              <TextBlock Grid.Column="1" Classes="muted small" Text="{Binding ScanCount}" />
+            </Grid>
+            <Button Classes="link" Content="Stop" Command="{Binding StopScanCommand}" HorizontalAlignment="Left" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,10,0,0" IsVisible="{Binding ShowStart}">
+            <Button Classes="primary big" Content="Find what can go" Command="{Binding ScanCommand}" />
+            <Button Classes="ghost big" Content="Try the sample PC first" IsVisible="{Binding CanTrySample}" Command="{Binding TrySampleCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- the three cards -->
+    <ItemsControl ItemsSource="{Binding Cards}" IsVisible="{Binding HasResult}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:TierCardViewModel">
+          <Border Classes="card tier" Classes.t2="{Binding IsT2}" Classes.t3="{Binding IsT3}" Margin="0,0,16,0">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,14,0,0">
+                <Button Classes="tone" Classes.t1="{Binding IsT1}" Classes.t2="{Binding IsT2}" Classes.t3="{Binding IsT3}" Content="{Binding Button}"
+                        Command="{Binding OpenCommand}" IsEnabled="{Binding HasItems}" AutomationProperties.Name="{Binding Button}" />
+                <Panel Height="30">
+                  <Button Classes="link" Content="See the list first" HorizontalAlignment="Center" IsVisible="{Binding IsT1}" IsEnabled="{Binding HasItems}" Command="{Binding ReviewCommand}" />
+                  <TextBlock Classes="muted small" Text="{Binding FootNote}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsT1}" />
+                </Panel>
+              </StackPanel>
+              <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <Ellipse Classes="dot" Classes.t2="{Binding IsT2}" Classes.t3="{Binding IsT3}" VerticalAlignment="Center" />
+                  <TextBlock Classes="h2" Text="{Binding Title}" />
+                </StackPanel>
+                <TextBlock Classes="big" Text="{Binding SizeText}" />
+                <TextBlock Classes="muted small wrap" Text="{Binding CountText}" />
+                <TextBlock Classes="muted wrap" Text="{Binding Tagline}" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock Classes="muted small" Text="{Binding HiddenNote}" IsVisible="{Binding HiddenNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+    <Border Classes="card" IsVisible="{Binding HasResult}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h2" Text="More ways to free space" />
+        <TextBlock Classes="muted wrap" Text="Windows' own leftovers (update files, the previous version of Windows, crash dumps, the hibernation file) are on the Windows page. Apps you no longer open and games you no longer play are on the Apps page. Tools that clean their own data best are on Insights." />
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+          <Button Classes="ghost" Content="Windows" Command="{Binding ShowSystemCommand}" />
+          <Button Classes="ghost" Content="Apps" Command="{Binding ShowAppsCommand}" />
+          <Button Classes="ghost" Content="Insights" Command="{Binding ShowInsightsCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>
