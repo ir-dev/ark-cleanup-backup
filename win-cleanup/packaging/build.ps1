@@ -76,7 +76,18 @@ function Find-SdkTool($name) {
     return $hit.FullName
 }
 $signing = [bool]($CertificateThumbprint -or $PfxPath)
-if ($want.Store -or $want.Enterprise) { $makeappx = Find-SdkTool 'makeappx.exe'; $makepri = Find-SdkTool 'makepri.exe' }
+# Without the Windows SDK, MSIX are packed by tools/MsixPack (as packaging/mac/build.sh does): one package per
+# architecture, no resources.pri, no bundle.
+$useMsixPack = $false
+if ($want.Store -or $want.Enterprise) {
+    try { $makeappx = Find-SdkTool 'makeappx.exe'; $makepri = Find-SdkTool 'makepri.exe' }
+    catch {
+        Write-Warning 'Windows SDK not found (makeappx, makepri): packing MSIX with tools/MsixPack instead, one package per architecture.'
+        $useMsixPack = $true
+        Run dotnet @('build', 'tools/MsixPack/MsixPack.csproj', '-c', 'Release', '-v', 'q', '-nologo')
+        $msixpackDll = Join-Path $root 'tools\MsixPack\bin\Release\net10.0\msixpack.dll'
+    }
+}
 if ($signing) { $signtool = Find-SdkTool 'signtool.exe' }
 
 function Sign([string[]]$files) {
@@ -159,11 +170,17 @@ function New-Msix([string]$flavour, [string]$arch) {
         Replace('$IDENTITY_NAME$', $id.name).Replace('$PUBLISHER$', $id.publisher).Replace('$PUBLISHER_DISPLAY$', $id.publisherDisplayName).
         Replace('$VERSION$', $msixVersion).Replace('$ARCH$', $arch).Replace('$EXTRA_CAPABILITIES$', $extra)
     Set-Content -Path (Join-Path $layout 'AppxManifest.xml') -Value $manifest -Encoding UTF8
-    $priConfig = Join-Path $out "msix\$flavour\$arch\priconfig.xml"
-    Run $makepri @('createconfig', '/cf', $priConfig, '/dq', 'en-US', '/pv', '10.0.0', '/o')
-    Run $makepri @('new', '/pr', $layout, '/cf', $priConfig, '/of', (Join-Path $layout 'resources.pri'), '/o')
     $msix = Join-Path $out "msix\$flavour\ARK-Cleanup-$version-$arch.msix"
-    Run $makeappx @('pack', '/d', $layout, '/p', $msix, '/o')
+    if ($useMsixPack) {
+        if (Test-Path $msix) { Remove-Item $msix -Force }
+        Run dotnet @($msixpackDll, $layout, $msix) | Out-Host
+        Run dotnet @($msixpackDll, '--check', $msix) | Out-Host
+        return $msix
+    }
+    $priConfig = Join-Path $out "msix\$flavour\$arch\priconfig.xml"
+    Run $makepri @('createconfig', '/cf', $priConfig, '/dq', 'en-US', '/pv', '10.0.0', '/o') | Out-Host
+    Run $makepri @('new', '/pr', $layout, '/cf', $priConfig, '/of', (Join-Path $layout 'resources.pri'), '/o') | Out-Host
+    Run $makeappx @('pack', '/d', $layout, '/p', $msix, '/o') | Out-Host
     return $msix
 }
 
@@ -175,7 +192,15 @@ function New-Bundle([string]$flavour, [string[]]$packages, [string]$target) {
     Run $makeappx @('bundle', '/d', $bundleDir, '/p', $target, '/bv', $msixVersion, '/o')
 }
 
-if ($want.Store) {
+$storePlaceholder = $identities.store.name -like 'REPLACE-*' -and -not $AllowPlaceholderIdentity
+if ($want.Store -and $storePlaceholder -and $Edition -eq 'All') {
+    Step 'MSIX for the Microsoft Store: skipped'
+    Write-Host 'packaging\msix\identity.json still has the placeholder Store identity. Copy Package/Identity/Name and Publisher from'
+    Write-Host 'Partner Center > Product identity, then run again (or -AllowPlaceholderIdentity for a test package).'
+} elseif ($want.Store -and $useMsixPack) {
+    Step 'MSIX for the Microsoft Store (one per architecture, unsigned: Partner Center signs it)'
+    foreach ($arch in $Architectures) { Copy-Item (New-Msix 'store' $arch) (Join-Path $dist "ARK-Cleanup-$version-$arch-store.msix") -Force }
+} elseif ($want.Store) {
     Step 'MSIX for the Microsoft Store'
     $pkgs = foreach ($arch in $Architectures) { New-Msix 'store' $arch }
     $bundle = Join-Path $out "msix\store\ARK-Cleanup-$version-store.msixbundle"
@@ -191,9 +216,19 @@ if ($want.Store) {
 if ($want.Enterprise) {
     Step 'MSIX for organisations (sideload, Intune)'
     $pkgs = foreach ($arch in $Architectures) { New-Msix 'enterprise' $arch }
-    $bundle = Join-Path $dist "ARK-Cleanup-$version.msixbundle"
-    New-Bundle 'enterprise' $pkgs $bundle
-    if ($signing) { Sign @($bundle) } else { Write-Warning 'Enterprise MSIX bundle is unsigned: Windows installs only signed MSIX. Pass -CertificateThumbprint or -PfxPath.' }
+    if ($useMsixPack) {
+        $signed = foreach ($arch in $Architectures) {
+            $target = Join-Path $dist "ARK-Cleanup-$version-$arch.msix"
+            Copy-Item (Join-Path $out "msix\enterprise\ARK-Cleanup-$version-$arch.msix") $target -Force
+            $target
+        }
+        Sign $signed
+    } else {
+        $bundle = Join-Path $dist "ARK-Cleanup-$version.msixbundle"
+        New-Bundle 'enterprise' $pkgs $bundle
+        Sign @($bundle)
+    }
+    if (-not $signing) { Write-Warning 'Enterprise MSIX is unsigned: Windows installs only signed MSIX. Pass -CertificateThumbprint or -PfxPath.' }
     if ($AppInstallerUri) {
         $id = $identities.enterprise
         (Get-Content (Join-Path $root 'packaging\msix\ArkCleanup.appinstaller') -Raw).

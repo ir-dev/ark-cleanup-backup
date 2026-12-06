@@ -11,5 +11,7 @@
     <!-- The repository-wide props target .NET and turn analyzer warnings into errors; neither applies to an installer. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <!-- ICE57 runs before ALLUSERS=1 applies, so it calls ProgramMenuFolder per-user in this per-machine MSI: a known false positive. -->
+    <SuppressIces>ICE57</SuppressIces>
   </PropertyGroup>
 </Project>

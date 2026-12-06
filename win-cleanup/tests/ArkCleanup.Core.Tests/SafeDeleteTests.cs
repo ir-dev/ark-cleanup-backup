@@ -55,6 +55,7 @@ public sealed class SafeDeleteTests : IDisposable
     [Fact]
     public void A_folder_switched_for_a_link_before_it_is_walked_is_never_entered()
     {
+        TestEnv.RequireLinks();
         string x = Dir("Windows/Temp/x");
         FileAt("Windows/Temp/x/a.tmp");                      // deleted first ("a" before "s")
         string s = Dir("Windows/Temp/x/s");
@@ -77,6 +78,7 @@ public sealed class SafeDeleteTests : IDisposable
     [Fact]
     public void A_folder_switched_for_a_link_while_it_is_being_emptied_leads_nowhere()
     {
+        TestEnv.RequireLinks();
         string x = Dir("Windows/Temp/x");
         string s = Dir("Windows/Temp/x/s");
         FileAt("Windows/Temp/x/s/one.tmp");
@@ -98,6 +100,7 @@ public sealed class SafeDeleteTests : IDisposable
     [Fact]
     public void A_link_inside_is_removed_as_a_link_and_its_target_is_kept()
     {
+        TestEnv.RequireLinks();
         string x = Dir("Temp/x");
         string keep = FileAt("Documents/keep.txt");
         Directory.CreateSymbolicLink(Path.Combine(x, "docs"), Path.GetDirectoryName(keep)!);
@@ -113,6 +116,7 @@ public sealed class SafeDeleteTests : IDisposable
     [Fact]
     public void Contents_follows_the_folder_it_was_given_but_no_link_below_it()
     {
+        TestEnv.RequireLinks();
         string real = Dir("D/npm-cache");
         FileAt("D/npm-cache/a.tgz");
         string keep = FileAt("Documents/keep.txt");
