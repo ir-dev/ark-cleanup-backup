@@ -3,7 +3,7 @@
 # requires-python = ">=3.9"
 # dependencies = ["pillow>=10"]
 # ///
-"""Build every image ARK Cleanup for Windows ships, from the ARK Harbour masters in packaging/brand/.
+"""Build every image ARK Cleanup & Backup ships, from the ARK Harbour masters in packaging/brand/.
 
     uv run tools/make_assets.py
 

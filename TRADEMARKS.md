@@ -6,7 +6,7 @@ what that covers.
 
 **Not covered by the licence:**
 
-- The product name **ARK Cleanup** and the store and package identities `co.immanuel.arkcleanup` and
+- The product names **ARK Cleanup** and **ARK Cleanup & Backup** (the Windows app), and the store and package identities `co.immanuel.arkcleanup` and
   `ImmanuelR.ArkCleanup`.
 - The ARK mark, the wordmark and the app icons, wherever they appear: `brand/mark.svg`, `brand/mark-dark.svg`,
   `brand/glyph.svg`, `brand/app-icon.*`, `brand/mark.paths.json`, and the icon, tile and favicon files generated from

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  First-run check of the ARK Cleanup deliverables on a real Windows PC (run in an elevated PowerShell, from dist\<version>).
+  First-run check of the ARK Cleanup & Backup deliverables on a real Windows PC (run in an elevated PowerShell, from dist\<version>).
 
 .DESCRIPTION
   The same checks the CI workflow runs on windows-latest:
@@ -49,9 +49,9 @@ if ($msi) {
         if ($p.ExitCode -ne 0) { throw "msiexec exit $($p.ExitCode); log: $env:TEMP\ark-cleanup-install.log" }
     }
     Check 'installed ark-cleanup-cli works' { Run $cli @('version'); Run $cli @('policy') }
-    Check 'Start menu shortcut' { if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\ARK Cleanup.lnk")) { throw 'missing' } }
+    Check 'Start menu shortcut' { if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\ARK Cleanup & Backup.lnk")) { throw 'missing' } }
     Check 'event-log source registered' { if (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\ARK Cleanup')) { throw 'missing' } }
-    Write-Host "`nOpen ARK Cleanup from the Start menu now if you want to try the app installed; press Enter to uninstall." -ForegroundColor Yellow
+    Write-Host "`nOpen ARK Cleanup & Backup from the Start menu now if you want to try the app installed; press Enter to uninstall." -ForegroundColor Yellow
     [void](Read-Host)
     Check 'MSI uninstalls cleanly' {
         $p = Start-Process msiexec.exe -ArgumentList '/x', "`"$($msi.FullName)`"", '/qn' -Wait -PassThru

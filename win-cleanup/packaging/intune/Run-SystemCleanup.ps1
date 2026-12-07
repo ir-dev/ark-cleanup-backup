@@ -8,7 +8,7 @@ param(
     [string[]]$Tasks = @('system-temp', 'windows-update', 'delivery-optimization', 'error-reports', 'system-logs', 'component-cleanup')
 )
 $cli = Join-Path $env:ProgramFiles 'ARK Cleanup\ark-cleanup-cli.exe'
-if (-not (Test-Path $cli)) { Write-Output 'ARK Cleanup (MSI) is not installed.'; exit 1 }
+if (-not (Test-Path $cli)) { Write-Output 'ARK Cleanup & Backup (MSI) is not installed.'; exit 1 }
 $failed = 0
 foreach ($t in $Tasks) {
     Write-Output "== $t"

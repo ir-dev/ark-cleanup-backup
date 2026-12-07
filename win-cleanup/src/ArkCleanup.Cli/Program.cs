@@ -33,7 +33,7 @@ internal enum Exit
 internal static class Program
 {
     private const string Help = """
-        ark-cleanup-cli — ARK Cleanup for Windows from the command line
+        ark-cleanup-cli — ARK Cleanup & Backup from the command line
 
           ark-cleanup-cli scan    [--json FILE|-] [--csv FILE] [--max-tier 1|2|3] [--no-system] [--no-duplicates]
                               [--root DIR]... [--top N] [--fail-above-gb N] [--no-paths]

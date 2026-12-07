@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  ARK Cleanup for Windows: per-machine MSI (WiX Toolset 5, MS-RL, no maintenance fee).
+  ARK Cleanup & Backup (Windows): per-machine MSI (WiX Toolset 5, MS-RL, no maintenance fee).
   Built by packaging/build.ps1:  dotnet build packaging/msi/ArkCleanup.wixproj -p:Platform=x64 -p:ProductVersion=1.0.0 -p:PublishDir=...
   Silent install for Intune / SCCM / GPO:   msiexec /i ARK-Cleanup-1.0.0-x64.msi /qn [ADDTOPATH=1]
   Silent uninstall:                         msiexec /x ARK-Cleanup-1.0.0-x64.msi /qn
   The UpgradeCode never changes: each version replaces the previous one (MajorUpgrade).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="ARK Cleanup"
+  <Package Name="ARK Cleanup &amp; Backup"
            Manufacturer="Immanuel R"
            Version="$(var.ProductVersion)"
            UpgradeCode="37F0BB18-A5CA-48C6-BBD0-7474251A3BDE"
            Scope="perMachine"
            Compressed="yes"
            InstallerVersion="500">
-    <SummaryInformation Description="ARK Cleanup: finds what fills a Windows PC and removes what you pick." />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of ARK Cleanup is already installed." AllowSameVersionUpgrades="yes" />
+    <SummaryInformation Description="ARK Cleanup &amp; Backup: finds what fills a Windows PC and removes what you pick." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of ARK Cleanup &amp; Backup is already installed." AllowSameVersionUpgrades="yes" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="ArkCleanupIcon" SourceFile="..\brand\ark-cleanup.ico" />
@@ -28,7 +28,7 @@
       <Directory Id="INSTALLFOLDER" Name="ARK Cleanup" />
     </StandardDirectory>
 
-    <Feature Id="Main" Title="ARK Cleanup" Level="1" AllowAbsent="no">
+    <Feature Id="Main" Title="ARK Cleanup &amp; Backup" Level="1" AllowAbsent="no">
       <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="EventLogSource" />
@@ -42,7 +42,7 @@
 
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="StartMenuShortcut">
-        <Shortcut Id="ArkCleanupShortcut" Name="ARK Cleanup" Description="Find what fills this PC and free up space safely"
+        <Shortcut Id="ArkCleanupShortcut" Name="ARK Cleanup &amp; Backup" Description="Find what fills this PC and free up space safely"
                   Target="[INSTALLFOLDER]ArkCleanup.exe" WorkingDirectory="INSTALLFOLDER" Icon="ArkCleanupIcon" />
         <RegistryValue Root="HKLM" Key="Software\Ark\Cleanup" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>

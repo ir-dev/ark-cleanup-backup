@@ -8,7 +8,7 @@
 #>
 $cli = Get-Command ark-cleanup-cli.exe -ErrorAction SilentlyContinue
 if ($cli) { $cli = $cli.Source } else { $cli = Join-Path $env:ProgramFiles 'ARK Cleanup\ark-cleanup-cli.exe' }
-if (-not (Test-Path $cli)) { Write-Output 'ARK Cleanup is not installed.'; exit 1 }
+if (-not (Test-Path $cli)) { Write-Output 'ARK Cleanup & Backup is not installed.'; exit 1 }
 
 & $cli clean --tier 1 --yes --json -
 $code = $LASTEXITCODE

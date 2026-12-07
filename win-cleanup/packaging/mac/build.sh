@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds every ARK Cleanup for Windows deliverable on macOS or Linux, no Windows needed, and verifies each one:
+# Builds every ARK Cleanup & Backup deliverable on macOS or Linux, no Windows needed, and verifies each one:
 #
 #   ARK-Cleanup-<v>-<arch>-portable.zip     unzip and run
 #   ARK-Cleanup-<v>-<arch>.msi              per-machine MSI (msitools wixl; ARM64 template set with msibuild)
@@ -57,11 +57,11 @@ ts_args=()
 sign_file() {   # sign_file FILE [description]
   [[ "$signing" == yes ]] || return 0
   local f="$1" tmp="$1.signing"
-  osslsigncode sign "${sign_args[@]}" ${ts_args[@]+"${ts_args[@]}"} -h sha256 -n "ARK Cleanup" -i "https://immanuel.co" -in "$f" -out "$tmp" >/dev/null
+  osslsigncode sign "${sign_args[@]}" ${ts_args[@]+"${ts_args[@]}"} -h sha256 -n "ARK Cleanup & Backup" -i "https://immanuel.co" -in "$f" -out "$tmp" >/dev/null
   mv -f "$tmp" "$f"
 }
 
-echo "ARK Cleanup $version  (archs: $archs; editions: $editions; signing: $signing)"
+echo "ARK Cleanup & Backup $version  (archs: $archs; editions: $editions; signing: $signing)"
 rm -rf "$out" "$dist"
 mkdir -p "$out" "$dist"
 
@@ -108,7 +108,7 @@ if want installer; then
     # wixl only targets x86/x64; an ARM64 MSI is the same tables with the ARM64 template (64-bit components, ProgramFiles64Folder).
     wixl -a x64 -D ProductVersion="$version" -D Win64=yes -D SourceDir="$pub" -D BrandDir="$root/packaging/brand" -o "$msi" packaging/mac/ArkCleanup.wixl.wxs "$out/files-$arch.wxs"
     if [[ "$arch" == arm64 ]]; then
-      msibuild "$msi" -s "ARK Cleanup" "Immanuel R" "Arm64;1033" "{$(python3 -c 'import uuid; print(str(uuid.uuid4()).upper())')}"
+      msibuild "$msi" -s "ARK Cleanup & Backup" "Immanuel R" "Arm64;1033" "{$(python3 -c 'import uuid; print(str(uuid.uuid4()).upper())')}"
     fi
     # Verify: template, files, and every installed byte against the publish output.
     template=$(msiinfo suminfo "$msi" | sed -n 's/^Template: //p')
@@ -190,7 +190,7 @@ fi
 step "Checksums"
 (cd "$dist" && shasum -a 256 -- * > SHA256SUMS.txt)
 cat > "$dist/README.txt" <<EOF
-ARK Cleanup $version for Windows — built on $(uname -s) by packaging/mac/build.sh on $(date -u +%Y-%m-%d).
+ARK Cleanup & Backup $version for Windows — built on $(uname -s) by packaging/mac/build.sh on $(date -u +%Y-%m-%d).
 Signed: $signing$([[ "$signing" == yes ]] && echo " (subject: ${ARK_CLEANUP_SIGNER:-see the certificate})")
 
 ARK-Cleanup-$version-<arch>-portable.zip   unzip anywhere, run ArkCleanup.exe (ark-cleanup-cli.exe for scripts)

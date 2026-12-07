@@ -6,10 +6,17 @@ description 1,000 (shown on Windows 11's product page header), features 20 × 20
 ## Product name (reserve it first)
 
 ```text
-ARK Cleanup: PC clean-up
+ARK Cleanup & Backup
 ```
 
-If it is taken, try `ARK Cleanup – free up disk space` or `ARK Cleanup for Windows`.
+It must match `<DisplayName>` in `packaging/msix/AppxManifest.xml` character for character. Reserve `ARK Cleanup` for the
+same app too (Product management › Manage app names), so nobody else can list under the short name. If the main name is
+taken, try `ARK Cleanup and Backup`.
+
+**Before submitting under this name** the build must have a Back up by itself screen, and this listing must describe it
+(a section and a feature line, saying that the Store edition backs up while the app is open). Store policy 10.1 wants
+the name to match what the app does, and today only the engine exists (`../README.md` › Move to a drive). A
+reservation lapses if nothing is submitted within three months.
 
 ## Short description
 

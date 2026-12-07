@@ -1,6 +1,6 @@
-# ARK Cleanup for Windows in an organisation
+# ARK Cleanup & Backup in an organisation
 
-Deploying, configuring and automating ARK Cleanup on managed PCs: Intune, Configuration Manager, Group Policy, scripts.
+Deploying, configuring and automating ARK Cleanup & Backup on managed PCs: Intune, Configuration Manager, Group Policy, scripts.
 
 ## Which package
 
@@ -8,7 +8,7 @@ Deploying, configuring and automating ARK Cleanup on managed PCs: Intune, Config
 |---|---|---|
 | `ARK-Cleanup-<v>-x64.msi` / `-arm64.msi` | `msiexec /i ARK-Cleanup-<v>-x64.msi /qn` (add `ADDTOPATH=1` to put `ark-cleanup-cli` on PATH) | per-machine, `C:\Program Files\ARK Cleanup`; registers the "ARK Cleanup" event-log source; uninstall `msiexec /x … /qn`; upgrades in place (fixed UpgradeCode) |
 | `ARK-Cleanup-<v>.msixbundle` (organisation) | Intune line-of-business app, or `Add-AppxPackage`, or App Installer with `ArkCleanup.appinstaller` | signed with your certificate; may elevate; `ark-cleanup-cli` via app execution alias; clean uninstall |
-| Microsoft Store | Intune › Microsoft Store app (new) › "ARK Cleanup: PC clean-up" | never elevates: Windows-level clean-ups go to Windows Settings |
+| Microsoft Store | Intune › Microsoft Store app (new) › "ARK Cleanup & Backup" | never elevates: Windows-level clean-ups go to Windows Settings |
 | Portable zip | unzip and run | for evaluation |
 
 Intune Win32 app (MSI): install command `msiexec /i "ARK-Cleanup-<v>-x64.msi" /qn`, uninstall `msiexec /x "{ProductCode}" /qn`,

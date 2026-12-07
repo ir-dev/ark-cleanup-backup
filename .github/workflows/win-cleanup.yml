@@ -1,4 +1,4 @@
-# ARK Cleanup for Windows (win-cleanup/): build, test, package AND install on real Windows; package on macOS too.
+# ARK Cleanup & Backup, the Windows app (win-cleanup/): build, test, package AND install on real Windows; package on macOS too.
 # Runs only when win-cleanup/ (or this file) changes. Artifacts are unsigned or signed with a throwaway certificate made
 # inside the job; release builds use your own certificate (see win-cleanup/RELEASE.md).
 name: win-cleanup

@@ -6,11 +6,11 @@
   Variables: ProductVersion, Win64 (yes), SourceDir (publish folder), BrandDir; the architecture comes from wixl -a.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="ARK Cleanup" Manufacturer="Immanuel R" Version="$(var.ProductVersion)" Language="1033"
+  <Product Id="*" Name="ARK Cleanup &amp; Backup" Manufacturer="Immanuel R" Version="$(var.ProductVersion)" Language="1033"
            UpgradeCode="37F0BB18-A5CA-48C6-BBD0-7474251A3BDE">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
-             Manufacturer="Immanuel R" Description="ARK Cleanup: finds what fills a Windows PC and removes what you pick." />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of ARK Cleanup is already installed." AllowSameVersionUpgrades="yes" />
+             Manufacturer="Immanuel R" Description="ARK Cleanup &amp; Backup: finds what fills a Windows PC and removes what you pick." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of ARK Cleanup &amp; Backup is already installed." AllowSameVersionUpgrades="yes" />
     <Media Id="1" Cabinet="ark-cleanup.cab" EmbedCab="yes" />
 
     <Icon Id="ArkCleanupIcon" SourceFile="$(var.BrandDir)/ark-cleanup.ico" />
@@ -27,7 +27,7 @@
 
     <DirectoryRef Id="ProgramMenuFolder">
       <Component Id="StartMenuShortcut" Guid="6A4F2B1C-0D7E-4C5B-9A1F-3E2D8C7B6A50" Win64="yes">
-        <Shortcut Id="ArkCleanupShortcut" Name="ARK Cleanup" Description="Find what fills this PC and free up space safely"
+        <Shortcut Id="ArkCleanupShortcut" Name="ARK Cleanup &amp; Backup" Description="Find what fills this PC and free up space safely"
                   Target="[INSTALLFOLDER]ArkCleanup.exe" WorkingDirectory="INSTALLFOLDER" Icon="ArkCleanupIcon" />
         <RegistryValue Root="HKLM" Key="Software\Ark\Cleanup" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
@@ -42,7 +42,7 @@
       </Component>
     </DirectoryRef>
 
-    <Feature Id="Main" Title="ARK Cleanup" Level="1" Absent="disallow">
+    <Feature Id="Main" Title="ARK Cleanup &amp; Backup" Level="1" Absent="disallow">
       <ComponentGroupRef Id="CG.Files" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="EventLogSource" />

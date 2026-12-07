@@ -7,10 +7,10 @@
   -->
   <PropertyGroup>
     <Version>1.0.0</Version>
-    <Product>ARK Cleanup</Product>
+    <Product>ARK Cleanup &amp; Backup</Product>
     <Company>Immanuel R</Company>
     <Copyright>© 2026 Immanuel R</Copyright>
-    <Description>ARK Cleanup for Windows: finds what fills a Windows PC, explains why each item can go, and removes what you pick.</Description>
+    <Description>ARK Cleanup &amp; Backup: finds what fills a Windows PC, explains why each item can go, and removes what you pick.</Description>
   </PropertyGroup>
 
   <PropertyGroup>

@@ -1,4 +1,4 @@
-# Releasing ARK Cleanup for Windows
+# Releasing ARK Cleanup & Backup (Windows)
 
 All deliverables come from one script on a Windows machine (or the GitHub workflow). Nothing here is done
 automatically on your behalf: certificates, Partner Center and uploads are yours.
@@ -26,7 +26,8 @@ ARK_CLEANUP_EDITIONS="store" packaging/mac/build.sh                   # only the
 1. **A Windows build machine**: Windows 10/11 with the .NET 10 SDK and the Windows SDK
    (`winget install Microsoft.DotNet.SDK.10 Microsoft.WindowsSDK.10.0.26100`). WiX comes from NuGet during the build.
    Or push and use the `win-cleanup` workflow (`.github/workflows/win-cleanup.yml`), which builds unsigned artifacts.
-2. **Reserve the name** in Partner Center (Apps and games › New product › MSIX or PWA app): `ARK Cleanup: PC clean-up`.
+2. **Reserve the name** in Partner Center (Apps and games › New product › MSIX or PWA app): `ARK Cleanup & Backup`, and
+   `ARK Cleanup` as a second name for the same app (see `store/listing.md` › Product name).
    Copy Product identity into `packaging/msix/identity.json` › `store` (see `store/partner-center.md`).
 3. **A code-signing certificate** for the MSI, the portable exe and the organisation MSIX (the Store signs its own package).
    Options: Azure Trusted Signing (cheapest for individuals, needs identity validation), an OV/EV certificate from a CA, or for

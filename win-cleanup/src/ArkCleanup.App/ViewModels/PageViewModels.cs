@@ -260,7 +260,7 @@ public sealed partial class SettingsPageViewModel(MainViewModel main) : Observab
     public string[] Themes { get; } = ["Same as Windows", "Light", "Dark"];
     public bool IsManaged => main.Services.Policy.Managed;
     public bool HasHistory => History.Count > 0;
-    public string Version => $"ARK Cleanup {AppInfo.Version} · {main.Services.Edition.Label}";
+    public string Version => $"ARK Cleanup & Backup {AppInfo.Version} · {main.Services.Edition.Label}";
     public string DataFolder => main.Services.DataDir ?? "";
     public bool PolicyLocksThresholds => main.Services.Policy.TempMinAgeDays is not null || main.Services.Policy.LargeFileMB is not null || main.Services.Policy.StaleDays is not null;
 
