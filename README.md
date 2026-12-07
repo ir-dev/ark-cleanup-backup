@@ -79,7 +79,7 @@ Get-FileHash .\ARK-Cleanup-<v>-x64.msi -Algorithm SHA256         # Windows: comp
 
 ## For IT teams
 
-ARK Cleanup for Windows is built for managed PCs. The details are in [`win-cleanup/ENTERPRISE.md`](win-cleanup/ENTERPRISE.md).
+ARK Cleanup & Backup, the Windows app, is built for managed PCs. The details are in [`win-cleanup/ENTERPRISE.md`](win-cleanup/ENTERPRISE.md).
 
 | | |
 |---|---|
@@ -131,7 +131,7 @@ These are preview builds. What is and is not proven is listed at the end of each
 
 | Folder | What it is | Start with |
 |---|---|---|
-| [`win-cleanup/`](win-cleanup/README.md) | **ARK Cleanup for Windows**: .NET 10 + Avalonia 12. Installer (MSI), portable zip, organisation MSIX, Microsoft Store MSIX. Group Policy, Intune, `ark-cleanup-cli` | `README.md`, `RELEASE.md`, `ENTERPRISE.md` |
+| [`win-cleanup/`](win-cleanup/README.md) | **ARK Cleanup & Backup** (Windows): .NET 10 + Avalonia 12. Installer (MSI), portable zip, organisation MSIX, Microsoft Store MSIX. Group Policy, Intune, `ark-cleanup-cli` | `README.md`, `RELEASE.md`, `ENTERPRISE.md` |
 | [`mac-cleanup/`](mac-cleanup/README.md) | **ARK Cleanup for Mac**: Python, a guided screen in the browser, packaged as `ARK Cleanup.app` / `.dmg`. The same package runs on Linux and Windows | `README.md` |
 | [`android-cleanup/`](android-cleanup/README.md) | **ARK Cleanup for Android**: `android-app/` (Kotlin, Jetpack Compose, for Google Play) and `pwa-app/` (an installable web app), built on one set of rules | `README.md`, then each app's own |
 | [`brand/`](brand/README.md) | **ARK Harbour**, the house style all the apps share: colour tokens (Harbour Light and Harbour Night), the ARK mark as vectors, the wordmark rules, and `make_brand.py`, which writes them into every app (`--check` catches drift). [`preview.html`](brand/preview.html) shows it on one page | `brand/README.md` |

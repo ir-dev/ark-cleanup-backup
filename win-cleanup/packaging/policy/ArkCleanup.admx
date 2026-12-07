@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Group Policy / Intune (ADMX ingestion) template for ARK Cleanup for Windows.
+  Group Policy / Intune (ADMX ingestion) template for ARK Cleanup &amp; Backup.
   Copy ArkCleanup.admx to %SystemRoot%\PolicyDefinitions (or the domain's Central Store) and en-US\ArkCleanup.adml beside
   it, in en-US. Every policy writes to Software\Policies\Ark\Cleanup under HKLM (Computer) or HKCU (User);
   Computer wins over User, value by value. Value names equal the properties of ArkCleanup.Core/Policy/ArkCleanupPolicy.cs

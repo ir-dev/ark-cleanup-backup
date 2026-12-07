@@ -6,5 +6,5 @@ download URL given with `-ReleaseBaseUrl` (for example a GitHub release).
 
 To publish: fork `microsoft/winget-pkgs`, copy the folder to `manifests/i/ImmanuelR/ArkCleanup/<version>/`, run
 `winget validate --manifest <folder>` and `winget install --manifest <folder>`, then open a pull request.
-The Microsoft Store edition is already installable as `winget install "ARK Cleanup: PC clean-up" -s msstore` once it is
+The Microsoft Store edition is already installable as `winget install "ARK Cleanup & Backup" -s msstore` once it is
 live; this manifest is for the MSI.

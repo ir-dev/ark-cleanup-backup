@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds every ARK Cleanup for Windows deliverable into dist\<version>\. Runs on Windows (Windows PowerShell 5.1 or PowerShell 7).
+  Builds every ARK Cleanup & Backup deliverable into dist\<version>\. Runs on Windows (Windows PowerShell 5.1 or PowerShell 7).
 
 .DESCRIPTION
   1. tests (unless -SkipTests)
@@ -57,7 +57,7 @@ $msixVersion = "$version.0"
 $dist = Join-Path $root "dist\$version"
 $out = Join-Path $root "out"
 New-Item -ItemType Directory -Force -Path $dist, $out | Out-Null
-Write-Host "ARK Cleanup $version  ($Edition; $($Architectures -join ', '))"
+Write-Host "ARK Cleanup & Backup $version  ($Edition; $($Architectures -join ', '))"
 
 $want = @{
     Store      = $Edition -in @('All', 'Store')
@@ -130,7 +130,7 @@ if ($want.Portable) {
         $zip = Join-Path $dist "ARK-Cleanup-$version-$arch-portable.zip"
         if (Test-Path $zip) { Remove-Item $zip }
         Set-Content -Path (Join-Path $publish[$arch] 'README.txt') -Encoding UTF8 -Value @"
-ARK Cleanup $version for Windows ($arch), portable.
+ARK Cleanup & Backup $version for Windows ($arch), portable.
 Unzip anywhere and run ArkCleanup.exe. Nothing is installed; settings and the audit log live in %LOCALAPPDATA%\ARK Cleanup.
 ark-cleanup-cli.exe is the command line (ark-cleanup-cli help).
 "@
@@ -286,10 +286,10 @@ PackageVersion: $version
 PackageLocale: en-US
 Publisher: Immanuel R
 PublisherUrl: https://immanuel.co
-PackageName: ARK Cleanup
+PackageName: ARK Cleanup & Backup
 License: Proprietary
 ShortDescription: Finds what fills your PC, explains why each item can go, and removes what you pick.
-Description: ARK Cleanup scans a Windows PC for caches, temporary files, developer leftovers, old installers, duplicates and Windows' own leftovers, ranks them in three plain-language cards, and removes only what you choose, or moves it to your own drive at home. It needs no internet, logs every removal, and can be managed with Group Policy and Intune.
+Description: ARK Cleanup & Backup scans a Windows PC for caches, temporary files, developer leftovers, old installers, duplicates and Windows' own leftovers, ranks them in three plain-language cards, and removes only what you choose, or moves it to your own drive at home. It needs no internet, logs every removal, and can be managed with Group Policy and Intune.
 Tags:
   - cleanup
   - disk-space

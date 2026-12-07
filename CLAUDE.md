@@ -37,6 +37,9 @@ Rules that cross folders:
   script, not in `build.sh`. Each app keeps its version in one place (see its README).
 - The product is **ARK Cleanup** (renamed from Reclaim on 2026-11-12; `Reclaimable` in the Windows code is DISM's and
   Docker's own word and stays). Identifiers: `ArkCleanup`, `ark-cleanup`, `ark_cleanup`, `co.immanuel.arkcleanup`.
+  The Windows app is shown as **ARK Cleanup & Backup** (title, Start menu, Store, installer, Group Policy; since
+  2026-12-06); its prose says "ARK Cleanup" for short, and its folders (`%LOCALAPPDATA%\ARK Cleanup`,
+  `Program Files\ARK Cleanup`), event-log source, credential names and the on-drive `ARK Cleanup` folder (SPEC.md) keep the old name.
 - Colours, the mark, app icons and the wordmark come from `brand/` (the **ARK Harbour** style, `brand/README.md`). Never
   edit a block between `ark-harbour:begin`/`end` or a file marked generated: change `brand/ark-harbour.json`, run
   `python3 brand/make_brand.py` (then `win-cleanup/tools/make_assets.py`), and `python3 brand/make_brand.py --check` must

@@ -4,7 +4,7 @@
   "product": {
     "name": "ARK Cleanup",
     "wordmark": ["ARK", "Cleanup"],
-    "platforms": {"windows": "ARK Cleanup for Windows", "macos": "ARK Cleanup for Mac", "android": "ARK Cleanup for Android"},
+    "platforms": {"windows": "ARK Cleanup & Backup", "macos": "ARK Cleanup for Mac", "android": "ARK Cleanup for Android"},
     "ids": {"code": "ArkCleanup", "kebab": "ark-cleanup", "snake": "ark_cleanup", "android": "co.immanuel.arkcleanup", "macos": "co.immanuel.arkcleanup"}
   },
   "themes": {

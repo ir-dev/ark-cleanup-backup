@@ -1,6 +1,6 @@
-# ARK Cleanup for Windows
+# ARK Cleanup & Backup (ARK Cleanup for Windows)
 
-ARK Cleanup finds what is filling up a Windows PC, says in plain words why each item is safe to remove (or not),
+ARK Cleanup & Backup (ARK Cleanup for short) finds what is filling up a Windows PC, says in plain words why each item is safe to remove (or not),
 and removes only what you pick. It works offline: no account, no advertising, no telemetry. The one thing that uses the
 network is **Move to a drive**, and only to a drive of yours on the home network (see below).
 

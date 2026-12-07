@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                            revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
-  <displayName>ARK Cleanup</displayName>
-  <description>Group Policy settings for ARK Cleanup for Windows, the disk-space clean-up app.</description>
+  <displayName>ARK Cleanup &amp; Backup</displayName>
+  <description>Group Policy settings for ARK Cleanup &amp; Backup, the disk-space clean-up app.</description>
   <resources>
     <stringTable>
-      <string id="SUPPORTED_ArkCleanup1">ARK Cleanup 1.0 and later</string>
-      <string id="Cat_ArkCleanup">ARK Cleanup</string>
+      <string id="SUPPORTED_ArkCleanup1">ARK Cleanup &amp; Backup 1.0 and later</string>
+      <string id="Cat_ArkCleanup">ARK Cleanup &amp; Backup</string>
       <string id="Cat_Thresholds">What counts as clutter</string>
 
       <string id="ReportOnly">Report only (never remove anything)</string>

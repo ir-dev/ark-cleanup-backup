@@ -97,7 +97,8 @@ Always live text next to the mark, never a picture of text:
 In HTML: `<span class="mark"></span><span class="wordmark"><b>ARK</b> Cleanup</span>`; the `.wordmark` rule comes with
 the generated CSS block. In XAML and Compose it is two runs with the same weights and colours.
 
-Product names: **ARK Cleanup**, and per platform **ARK Cleanup for Windows**, **for Mac**, **for Android**.
+Product names: **ARK Cleanup**, and per platform **ARK Cleanup & Backup** (Windows; wordmark **ARK** Cleanup & Backup), **ARK Cleanup for Mac**,
+**for Android**. In running text the Windows app may say "ARK Cleanup" for short.
 Identifiers: `ArkCleanup` (.NET, Kotlin classes), `ark-cleanup` (commands, files, caches), `ark_cleanup` (Python),
 `co.immanuel.arkcleanup` (Android and macOS bundle IDs).
 

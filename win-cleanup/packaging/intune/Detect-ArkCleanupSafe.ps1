@@ -4,13 +4,13 @@
   because caches and temporary files are per user.
 
   Exit 1 ("issue found") when more than $ThresholdGB of "Safe to clean" items exist, so Intune runs the
-  remediation script; exit 0 otherwise. ARK Cleanup must be installed (MSI, or MSIX with the ark-cleanup-cli alias).
+  remediation script; exit 0 otherwise. ARK Cleanup & Backup must be installed (MSI, or MSIX with the ark-cleanup-cli alias).
 #>
 $ThresholdGB = 5
 $cli = Get-Command ark-cleanup-cli.exe -ErrorAction SilentlyContinue
 if (-not $cli) {
     $cli = Join-Path $env:ProgramFiles 'ARK Cleanup\ark-cleanup-cli.exe'
-    if (-not (Test-Path $cli)) { Write-Output 'ARK Cleanup is not installed.'; exit 0 }
+    if (-not (Test-Path $cli)) { Write-Output 'ARK Cleanup & Backup is not installed.'; exit 0 }
 } else { $cli = $cli.Source }
 
 & $cli scan --max-tier 1 --no-system --no-duplicates --fail-above-gb $ThresholdGB --json - | Out-Null
