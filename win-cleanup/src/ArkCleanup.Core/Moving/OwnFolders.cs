@@ -54,10 +54,12 @@ public sealed class OwnFolders(KnownFolders known, IFileFacts? facts = null)
             string full = Norm(path);
             var dir = new DirectoryInfo(full);
             if (!dir.Exists) return "gone";
-            if ((dir.Attributes & FileAttributes.Hidden) != 0 || IsLink(full, dir.Attributes)) return "hidden";
+            if (IsLink(full, dir.Attributes)) return "hidden";
             string root = Norm(System.IO.Path.GetPathRoot(full) ?? full);
             string profile = Norm(known.UserProfile);
             if (Same(full, root) || Inside(profile, full)) return "too_big";
+            // After the whole-disk check: Windows marks every drive's root (C:\, D:\) hidden and system.
+            if ((dir.Attributes & FileAttributes.Hidden) != 0) return "hidden";
             string top;
             if (Inside(full, profile))
             {

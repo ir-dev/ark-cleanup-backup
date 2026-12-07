@@ -1,5 +1,6 @@
 using ArkCleanup.Model;
 using ArkCleanup.Policy;
+using ArkCleanup.Sample;
 using ArkCleanup.Scanning;
 
 namespace ArkCleanup.Tests;
@@ -145,10 +146,10 @@ public class ScannerTests
         t.Dir(t.H(@".vscode\extensions\ms-python.python-2026.10.0-win32-x64"), 2, 200_000);
         t.Dir(t.H(@".vscode\extensions\esbenp.prettier-vscode-11.0.0"), 2, 200_000);
         string gone = Path.Combine(t.Base, "no-such-project");
-        t.File(t.R(@"Code\User\workspaceStorage\abc\workspace.json"), content: "{\"folder\":\"file://" + gone.Replace('\\', '/') + "\"}");
+        t.File(t.R(@"Code\User\workspaceStorage\abc\workspace.json"), content: "{\"folder\":\"file://" + SampleMachine.ToUriPath(gone) + "\"}");
         t.Dir(t.R(@"Code\User\workspaceStorage\abc\state"), 2, 200_000);
         string here = t.F.Documents;
-        t.File(t.R(@"Code\User\workspaceStorage\def\workspace.json"), content: "{\"folder\":\"file://" + here.Replace('\\', '/') + "\"}");
+        t.File(t.R(@"Code\User\workspaceStorage\def\workspace.json"), content: "{\"folder\":\"file://" + SampleMachine.ToUriPath(here) + "\"}");
         t.Dir(t.R(@"Code\User\workspaceStorage\def\state"), 2, 200_000);
         t.Dir(t.L(@"JetBrains\Rider2025.1\caches"), 3, 600_000, ageDays: 100);
         t.Big(t.L(@"JetBrains\Rider2026.1\caches\index.dat"), 80L << 20);
@@ -203,6 +204,7 @@ public class ScannerTests
     [Fact]
     public void Links_are_never_followed_or_counted()
     {
+        TestEnv.RequireLinks();
         using var t = new TestTree();
         string precious = t.Dir(Path.Combine(t.Base, "elsewhere", "precious"), 3, 900_000);
         string cache = t.Dir(t.R(@"Slack\Cache"), 2, 600_000);

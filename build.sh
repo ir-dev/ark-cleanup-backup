@@ -24,7 +24,7 @@
 #   macos    uv                                                (signing: CODESIGN_IDENTITY, see mac-cleanup/README.md)
 #   android  Android SDK 36 + JDK 17, signing set up           (android-cleanup/android-app/RELEASE.md, "Before the first upload")
 #   web      node 20+ (tests), zip
-# On Windows itself, build the Windows app with win-cleanup/packaging/build.ps1 instead.
+# On Windows itself, use build.ps1 (same targets and dist/, via win-cleanup/packaging/build.ps1; no macos build).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

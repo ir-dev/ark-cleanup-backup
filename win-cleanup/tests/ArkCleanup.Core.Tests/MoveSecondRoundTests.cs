@@ -636,6 +636,7 @@ public sealed class MoveSecondRoundTests : IDisposable
     [Fact]
     public async Task The_drives_index_cannot_choose_what_is_removed()
     {
+        TestEnv.RequireLinks();
         var d = await TurnOnAsync();
         string mine = Local("Pictures/mine.jpg", MiB, 1);
         await Runner().RunAsync(false, null, Ct);
@@ -1269,9 +1270,12 @@ public sealed class MoveSecondRoundTests : IDisposable
         Assert.Equal("system", Code(Dir(Path.Combine(k.ProgramData, "Vendor"))));
         Assert.Equal("hidden", Code(Dir(Path.Combine(_profile, ".secret"))));
         Assert.Equal("hidden", Code(Dir(Path.Combine(_profile, "Documents", ".git", "objects"))));
-        string link = Path.Combine(_profile, "Shortcut");
-        Directory.CreateSymbolicLink(link, Dir(Path.Combine(_base, "D", "Real")));
-        Assert.Equal("hidden", Code(link));
+        if (TestEnv.CanCreateLinks)                                            // the rest of this test needs no link
+        {
+            string link = Path.Combine(_profile, "Shortcut");
+            Directory.CreateSymbolicLink(link, Dir(Path.Combine(_base, "D", "Real")));
+            Assert.Equal("hidden", Code(link));
+        }
         Assert.Equal("listed", Code(Path.Combine(_profile, "Pictures")));      // ticked
         Assert.Equal("listed", Code(Dir(Path.Combine(_profile, "Music"))));    // a usual folder, not ticked
         Assert.Equal("on_drive", Code(Dir(Path.Combine(_drive, "Photos"))));   // where the backup goes

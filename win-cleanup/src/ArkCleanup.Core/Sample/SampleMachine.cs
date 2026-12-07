@@ -138,7 +138,8 @@ public sealed class SampleMachine
         return new SampleMachine { Folders = f, Facts = facts, Shell = shell, Inspector = inspector, Tasks = tasks, BaseDir = baseDir };
     }
 
-    private static string ToUriPath(string path)
+    /// <summary>The path part of a file URI as VS Code writes it: C:\x → /C:/x (so file:///C:/x), /home/x stays.</summary>
+    internal static string ToUriPath(string path)
     {
         string p = path.Replace('\\', '/');
         return p.StartsWith('/') ? p : "/" + p;

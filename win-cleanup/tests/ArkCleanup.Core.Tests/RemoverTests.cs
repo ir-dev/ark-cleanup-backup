@@ -30,6 +30,7 @@ public class RemoverTests
     [Fact]
     public void A_link_inside_a_cache_is_removed_but_what_it_points_to_is_untouched()
     {
+        TestEnv.RequireLinks();
         using var t = new TestTree();
         string precious = t.Dir(Path.Combine(t.F.Documents, "precious"), 3, 900_000);
         string cache = t.Dir(t.R(@"Slack\Cache"), 2, 600_000);
@@ -46,6 +47,7 @@ public class RemoverTests
     [Fact]
     public void A_folder_swapped_for_a_link_after_the_scan_is_refused()
     {
+        TestEnv.RequireLinks();
         using var t = new TestTree();
         string precious = t.Dir(Path.Combine(t.Base, "precious", "Cache"), 3, 900_000);
         string slack = t.R("Slack");

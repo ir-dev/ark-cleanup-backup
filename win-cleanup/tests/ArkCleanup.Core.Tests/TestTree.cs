@@ -43,8 +43,7 @@ public sealed class TestTree : IDisposable
     /// <summary>A file that reports <paramref name="bytes"/> without writing them (sparse where the file system allows).</summary>
     public string Big(string path, long bytes, int ageDays = 0)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using (var fs = new FileStream(path, FileMode.Create)) fs.SetLength(bytes);
+        TestEnv.SparseFile(path, bytes);
         Age(path, ageDays);
         return path;
     }

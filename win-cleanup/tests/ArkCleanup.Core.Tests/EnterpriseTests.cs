@@ -133,7 +133,8 @@ public class AuditAndReportTests
     {
         using var t = new TestTree();
         t.Dir(t.L("npm-cache"), 3, 600_000);
-        t.Dir(t.R(@"=cmd|'/c calc'!A1\Cache"), 3, 600_000);
+        // A folder named like a spreadsheet formula. It must be a legal name on Windows too: no | / \ : * ? " < >.
+        t.Dir(t.R(@"=cmd+'calc'!A1\Cache"), 3, 600_000);
         var r = t.Scan();
         using var doc = JsonDocument.Parse(Report.Json(r));
         Assert.Equal("ark-cleanup.report/1", doc.RootElement.GetProperty("schema").GetString());

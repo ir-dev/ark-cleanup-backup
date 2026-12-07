@@ -106,6 +106,7 @@ public sealed class MoveEngineTests : IDisposable
     {
         // SPEC.md "On the drive", Links: the device folder links to the profile, so the "copy" would be the original
         // itself, and removing the original would lose the only one.
+        TestEnv.RequireLinks();
         var target = new FolderTarget(_drive);
         var d = await Drive(target);
         string file = Local("Videos/clip.mp4", 2 * MiB, 7);
@@ -124,6 +125,7 @@ public sealed class MoveEngineTests : IDisposable
     [Fact]
     public async Task A_part_file_planted_as_a_link_is_never_written_through()
     {
+        TestEnv.RequireLinks();
         var target = new FolderTarget(_drive);
         var d = await Drive(target);
         string file = Local("Videos/clip.mp4", 2 * MiB, 8);
@@ -324,8 +326,7 @@ public sealed class MoveEngineTests : IDisposable
         var target = new TestTarget(_drive, fs: "FAT32");
         var d = await Drive(target);
         string huge = Path.Combine(_profile, "Videos", "huge.mkv");
-        Directory.CreateDirectory(Path.GetDirectoryName(huge)!);
-        using (var fs = new FileStream(huge, FileMode.Create)) fs.SetLength(MoveCore.FatLimit + 1);     // sparse: nothing is written
+        TestEnv.SparseFile(huge, MoveCore.FatLimit + 1);     // nothing is written
         string small = Local("Videos/small.mkv", MiB, 60);
         var job = Plan(d, huge, small);
         var summary = await Engine(target).RunAsync(job, new MoveControl(), null, TestContext.Current.CancellationToken);

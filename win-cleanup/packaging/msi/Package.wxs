@@ -44,7 +44,8 @@
       <Component Id="StartMenuShortcut">
         <Shortcut Id="ArkCleanupShortcut" Name="ARK Cleanup" Description="Find what fills this PC and free up space safely"
                   Target="[INSTALLFOLDER]ArkCleanup.exe" WorkingDirectory="INSTALLFOLDER" Icon="ArkCleanupIcon" />
-        <RegistryValue Root="HKLM" Key="Software\Ark\Cleanup" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <!-- HKMU (HKLM in this per-machine MSI): a shortcut's key path must be HKMU/HKCU to pass ICE38, ICE43, ICE57. -->
+        <RegistryValue Root="HKMU" Key="Software\Ark\Cleanup" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
 
