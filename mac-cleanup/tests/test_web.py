@@ -1,6 +1,7 @@
 """Flask guided screen: routes, guards and the delete flow. Skipped when Flask is not installed."""
 from __future__ import annotations
 
+import json
 import os
 import socket
 import sys
@@ -19,6 +20,7 @@ try:
 except ImportError:
     HAVE_FLASK = False
 
+from ark_cleanup import movecore as M  # noqa: E402
 from ark_cleanup.friendly import owner_of, decorate  # noqa: E402
 from ark_cleanup.scanner import Config, Scanner  # noqa: E402
 
@@ -422,6 +424,107 @@ class BackupApi(unittest.TestCase):
         st = self.until_idle()
         self.assertIn("1 file is safe on Test drive", st["text"])
         self.assertTrue(copy.is_file())
+
+    def test_signing_in_again_must_find_the_backups_own_drive(self):
+        """SPEC.md "Signing in again proves the drive": the check after the answer's Sign in ("expect") reads the
+        marker and never makes one. Another drive at the address, or one with no marker, changes nothing, writes
+        nothing there and is not remembered; picking a drive with Change is the usual check."""
+        rec = {"kind": "folder", "path": str(self.drive), "label": "Test drive"}
+        drive = self.checked(rec)
+        self.post("/api/backup", {"driveId": drive["id"]})
+        root = self.drive / M.ROOT
+        r = self.post("/api/drives/check", {"drive": rec, "expect": drive["id"]})
+        self.assertEqual((r.status_code, r.get_json()["drive"]["id"]), (200, drive["id"]), "its own drive: signed in")
+
+        words = ("Another drive answers at its address. ARK Cleanup backs up only to the drive it was set up with. "
+                 "If you replaced Test drive, choose the new one with Change.")
+        other = json.dumps({"app": "ARK Cleanup", "v": 1, "id": "someone-elses-drive", "created": "2026-01-01T00:00:00Z"})
+        (root / M.MARKER).write_text(other)
+        before = sorted(p.relative_to(self.drive) for p in self.drive.rglob("*"))
+        r = self.post("/api/drives/check", {"drive": rec, "expect": drive["id"]})
+        self.assertEqual((r.status_code, r.get_json()["code"], r.get_json()["error"]), (409, "NotTheDrive", words))
+        self.assertEqual((root / M.MARKER).read_text(), other, "the other drive's marker is left as it was")
+        self.assertEqual(sorted(p.relative_to(self.drive) for p in self.drive.rglob("*")), before, "nothing written")
+        self.assertEqual([d["id"] for d in self.mv.drives.all()], [drive["id"]], "the other drive is not remembered")
+        self.assertEqual(self.get("/api/backup")["drive"]["id"], drive["id"], "the backup keeps its drive")
+
+        for p in sorted(root.rglob("*"), reverse=True):          # a new disk in its place: no ARK Cleanup folder at all
+            p.rmdir() if p.is_dir() else p.unlink()
+        root.rmdir()
+        r = self.post("/api/drives/check", {"drive": rec, "expect": drive["id"]})
+        self.assertEqual((r.status_code, r.get_json()["code"]), (409, "NotTheDrive"))
+        self.assertEqual(list(self.drive.iterdir()), [], "no marker, folder or Read me is made on it")
+        self.assertEqual([d["id"] for d in self.mv.drives.all()], [drive["id"]])
+
+        fresh = self.checked(rec)                                 # Change: the usual check makes it a drive of its own
+        self.assertNotEqual(fresh["id"], drive["id"])
+        self.assertTrue((root / M.MARKER).is_file())
+
+    def test_the_answer_everyone_on_the_drive_and_check_my_backup(self):
+        """The third round through the API the screen uses (SPEC.md "A backup a family can live with")."""
+        st = self.get("/api/backup")
+        self.assertEqual((st["health"], st["headline"], st["button"]), ("off", "Not backed up yet", "Set up backup"))
+        self.assertEqual((st["family"], st["runway"]["text"], st["checkedWhen"]), ([], "", ""))
+        drive = self.checked({"kind": "folder", "path": str(self.drive), "label": "Test drive"})
+        self.assertEqual((self.drive / "ARK Cleanup" / "Read me first.txt").read_bytes(),
+                         M.readme_text().encode("ascii"), "the check leaves the drive's Read me")
+        self.post("/api/backup", {"driveId": drive["id"], "on": True})
+        st = self.until_idle()
+        self.assertEqual((st["health"], st["headline"], st["button"]), ("safe", "Everything is safe", ""))
+        self.assertTrue(st["sentence"].startswith("1 file is on Test drive. Last backed up today at "), st["sentence"])
+
+        # someone else in the house backs up to the same drive; their status file says what it likes
+        other = self.drive / "ARK Cleanup" / "Pixel 8"
+        other.mkdir()
+        (other / M.STATUS).write_text(json.dumps({"device": "<b>Pixel</b>", "system": "Android", "files": 3,
+                                                  "bytes": MB, "recent": MB, "lastOk": "2026-01-01T00:00:00Z"}))
+        self.post("/api/backup/now")
+        st = self.until_idle()
+        rows = [(r["folder"], r["own"], r["late"]) for r in st["family"]]
+        self.assertEqual(rows, [("Test Mac", True, False), ("Pixel 8", False, True)])
+        self.assertTrue(st["family"][0]["line"].startswith("Test Mac (this Mac) · 1 file · 2 MB · safe as of today at "),
+                        st["family"][0]["line"])
+        self.assertEqual(st["family"][1]["device"], "<b>Pixel</b>", "sent as text; the page sets it with textContent")
+        self.assertTrue(st["familyWhen"].startswith("today at "))
+        self.assertTrue(st["runway"]["text"].startswith("Test drive "), st["runway"])
+        # a Mac that writes times as 7:42 PM: the page says so (ui.js), and every {when} follows
+        twelve = self.c.get("/api/backup", headers={**self.h, "X-Ark-Clock": "12"}).get_json()
+        for said in (twelve["sentence"], twelve["family"][0]["line"], twelve["familyWhen"]):
+            self.assertRegex(said, r"today at (1[0-2]|[1-9]):[0-5][0-9] (AM|PM)", said)
+        self.assertNotRegex(st["sentence"], r" (AM|PM)", "without it, the 24-hour clock")
+
+        r = self.post("/api/backup/check")
+        self.assertEqual(r.status_code, 200)
+        st = self.until_idle()
+        self.assertEqual(st["checked"]["text"], "Every copy on Test drive was checked in the last 30 days.")
+        self.assertTrue(st["checkedWhen"].startswith("today at "))
+
+        st = self.post("/api/backup", {"ack": True}).get_json()
+        self.assertEqual(st["health"], "safe")
+        st = self.post("/api/backup", {"on": False}).get_json()
+        self.assertEqual((st["health"], st["button"]), ("off", "Set up backup"))
+
+    def test_check_my_backup_waits_for_a_move(self):
+        drive = self.checked({"kind": "folder", "path": str(self.drive), "label": "Test drive"})
+        self.post("/api/backup", {"driveId": drive["id"]})
+        from unittest import mock
+        with mock.patch.object(self.mv, "moving", lambda: True):
+            r = self.post("/api/backup/check")
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("a move is running", r.get_json()["error"])
+
+    def test_the_page_has_every_part_of_the_backup_screen(self):
+        page = self.c.get("/?t=t").get_data(as_text=True)
+        for part in ("bkAnswer", "bkHeadline", "bkSentence", "bkAct", "bkOn", "bkWhere", "bkRunway", "bkChoose",
+                     "bkMixed", "bkAdd", "bkBattery", "bkNow", "bkCheck", "bkRestore", "bkChecked", "bkFamily",
+                     "bkFamilyRows", "bkRoomNow"):
+            self.assertIn('id="%s"' % part, page, part)
+        order = [page.index('id="%s"' % part) for part in ("bkAnswer", "bkOn", "bkWhere", "bkMixed", "bkBattery",
+                                                            "bkNow", "bkFamily", "bkRoom")]
+        self.assertEqual(order, sorted(order), "the parts come in the order of SPEC.md \"The screen in every app\"")
+        script = (Path(__file__).resolve().parents[1] / "ark_cleanup" / "web" / "static" / "backup.js").read_text()
+        self.assertNotIn("innerHTML = rows", script)
+        self.assertIn("li.textContent = r.line", script, "a row that came from a drive is set as text")
 
     def test_cloud_folders_are_listed_and_only_those_are_accepted(self):
         from unittest import mock

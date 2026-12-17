@@ -14,7 +14,7 @@ using ArkCleanup.Settings;
 
 namespace ArkCleanup.App.ViewModels;
 
-public enum Page { Clean, Tier, System, Apps, Insights, Settings }
+public enum Page { Clean, Tier, System, Apps, Insights, Settings, Backup }
 
 /// <summary>The whole app: navigation, the scan, the Clean page and the confirmation sheet.</summary>
 public sealed partial class MainViewModel : ObservableObject
@@ -43,7 +43,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Set by the window: clipboard and folder picker live on the top-level window.</summary>
     public Func<string, Task>? CopyToClipboard { get; set; }
-    public Func<Task<string?>>? PickFolder { get; set; }
+    /// <summary>Windows' own folder picker, with its title; null when the person closed it.</summary>
+    public Func<string, Task<string?>>? PickFolder { get; set; }
     /// <summary>Set by the app: applies the theme setting.</summary>
     public Action<ThemeChoice>? ApplyTheme { get; set; }
 
@@ -92,6 +93,12 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsApps => CurrentPage == Page.Apps;
     public bool IsInsights => CurrentPage == Page.Insights;
     public bool IsSettings => CurrentPage == Page.Settings;
+    public bool IsBackup => CurrentPage == Page.Backup;
+
+    private BackupViewModel? _backup;
+    private bool _whileOpen;
+    /// <summary>Back up by itself: its screen, and the card on the first screen (one for as long as these services are the app's).</summary>
+    public BackupViewModel Backup => _backup!;
     public bool ShowSelectionBar => CurrentPage == Page.Tier && OpenList is { HasSelection: true } && Sheet is null && Move is null;
     /// <summary>"Move to a drive" is offered (policy allows it, the PC is not report-only).</summary>
     public bool CanMove => Services.CanMove;
@@ -106,11 +113,13 @@ public sealed partial class MainViewModel : ObservableObject
             Page.Apps => Apps,
             Page.Insights => Insights,
             Page.Settings => Settings,
+            Page.Backup => Backup,
             _ => this,
         };
-        foreach (var p in new[] { nameof(IsClean), nameof(IsCleanCards), nameof(IsTier), nameof(IsSystem), nameof(IsApps), nameof(IsInsights), nameof(IsSettings), nameof(ShowSelectionBar) })
+        foreach (var p in new[] { nameof(IsClean), nameof(IsCleanCards), nameof(IsTier), nameof(IsSystem), nameof(IsApps), nameof(IsInsights), nameof(IsSettings), nameof(IsBackup), nameof(ShowSelectionBar) })
             OnPropertyChanged(p);
         if (value == Page.Settings) Settings.Load();
+        if (value == Page.Backup) Backup.Shown();
     }
 
     partial void OnSheetChanged(ConfirmViewModel? value) => OnPropertyChanged(nameof(ShowSelectionBar));
@@ -126,6 +135,12 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateDrive(Services.Inspector.Volumes());
         _activeMove = null;
         UpdateMoveBanner();
+        // The backup belongs to these services: the old one's turns and job stop (its journal stays).
+        var old = _backup;
+        _backup = new BackupViewModel(this);
+        if (old is not null) _ = old.ShutdownAsync();
+        OnPropertyChanged(nameof(Backup));
+        if (_whileOpen) _backup.StartWhileOpen();
     }
 
     // ------------------------------------------------------------------ navigation
@@ -135,6 +150,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand] private void ShowApps() => CurrentPage = Page.Apps;
     [RelayCommand] private void ShowInsights() => CurrentPage = Page.Insights;
     [RelayCommand] private void ShowSettings() => CurrentPage = Page.Settings;
+    [RelayCommand] private void ShowBackup() => CurrentPage = Page.Backup;
 
     public void OpenTier(Tier tier)
     {
@@ -374,6 +390,42 @@ public sealed partial class MainViewModel : ObservableObject
                 Apply(result with { Findings = result.Findings.Where(f => !gone.Contains(f.Id)).ToList(), Volumes = Services.Inspector.Volumes() });
         }
     }
+
+    /// <summary>The picker of Move to a drive, for Back up by itself's drive or Bring everything back.</summary>
+    internal void OpenDrivePicker(MovePurpose purpose, Action<DriveRecord>? chosen)
+    {
+        if (Move is not null) return;
+        Sheet = null;
+        Move = MoveViewModel.ForDrive(this, purpose, chosen);
+    }
+
+    /// <summary>The backup's answer "Sign in": the sign-in for its drive, then the check, then <paramref name="signedIn"/>.</summary>
+    internal void OpenSignIn(DriveRecord drive, Action<DriveRecord> signedIn)
+    {
+        if (Move is not null) return;
+        Sheet = null;
+        Move = MoveViewModel.ForSignIn(this, drive, signedIn);
+    }
+
+    /// <summary>Files removed behind the lists' back (Make room): findings whose files are all gone leave them, and the drive line follows.</summary>
+    internal void DropGone()
+    {
+        if (Result is not { } result) return;
+        var gone = result.Findings.Where(f => f.Kind == FindingKind.Files && f.Paths.Count > 0 && f.Paths.All(p => !File.Exists(p.Path) && !Directory.Exists(p.Path)))
+            .Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+        if (gone.Count > 0) Apply(result with { Findings = result.Findings.Where(f => !gone.Contains(f.Id)).ToList(), Volumes = Services.Inspector.Volumes() });
+        else UpdateDrive(Services.Inspector.Volumes());
+    }
+
+    /// <summary>The window is open: editions without a scheduled task back up while it is (BackupViewModel.StartWhileOpen).</summary>
+    public void StartWhileOpen()
+    {
+        _whileOpen = true;
+        Backup.StartWhileOpen();
+    }
+
+    /// <summary>The window is closing: the backup's turns and job stop.</summary>
+    public Task ShutdownAsync() => _backup?.ShutdownAsync() ?? Task.CompletedTask;
 
     private void UpdateMoveBanner()
     {

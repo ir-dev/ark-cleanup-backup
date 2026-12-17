@@ -31,7 +31,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 from . import movecore as M
 from .actions import ActionError, assert_deletable
 from .dest import (AskCert, AskPlain, CertChanged, CloudDest, DriveFull, DriveGone, FolderDest, FtpDest, MoveError,
-                   NotHome, Refused, SignIn, cloud_release, cloud_uploaded)
+                   NotHome, NotTheDrive, Refused, SignIn, cloud_release, cloud_uploaded)
 from .util import alloc_size, data_dir, is_placeholder
 
 PROBE_BYTES = 32 * 1024 * 1024
@@ -52,7 +52,8 @@ ADVICE = {
 PAUSED_BATTERY = "Paused to save the battery. Plug in the charger to carry on."
 CHANGED = "the file changed while it was being moved"
 GONE = "it is no longer here"
-NOT_ALLOWED = "ARK Cleanup is not allowed to read it"
+NOT_ALLOWED = M.DENIED_REASON           # "ARK Cleanup is not allowed to read it"
+TOO_BIG = M.FAT32_REASON                # "it is over 4 GB and the drive's format (FAT32) cannot hold it"
 MISMATCH = "the copy on the drive did not match"
 ICLOUD = "it is stored in iCloud, not on this Mac"
 
@@ -65,11 +66,23 @@ def mtime_ms(st: os.stat_result) -> int:
     return int(st.st_mtime_ns // 1_000_000)
 
 
+def json_text(data, **kw) -> str:
+    """JSON as UTF-8 text writes it, except when something in it cannot be UTF-8 (a lone surrogate such as "\\ud800",
+    which only a damaged or hand-made file on a drive holds): then JSON's own \\u escapes are written instead, so one
+    such name never stops an index, a status or a setting from being saved."""
+    text = json.dumps(data, ensure_ascii=False, **kw)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(data, ensure_ascii=True, **kw)
+    return text
+
+
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
+        fh.write(json_text(data, separators=(",", ":")))
         fh.flush()
         os.fsync(fh.fileno())
     os.replace(tmp, path)
@@ -350,6 +363,34 @@ def read_marker(dest) -> Optional[str]:
         return None
 
 
+def ensure_readme(dest) -> bool:
+    """Make sure the drive explains itself (SPEC.md "The drive explains itself"): write movecore.readme_text() into
+    ARK Cleanup's folder when movecore.readme_due says so: when there is none, or the file there is exactly a text an
+    earlier version wrote. Anything else of that name (the current text, or a file the family made or wrote notes
+    in) is left as it is. True when it was written. Never fails a check or a run: a drive that refuses it, or a link
+    in its place, simply leaves the drive without a Read me."""
+    rel = M.ROOT + "/" + M.README
+    try:
+        size = dest.size(rel)
+        digest = None
+        if size >= 0:
+            if size > 64 * 1024:
+                return False
+            h, got = hashlib.sha256(), 0
+            for b in dest.read(rel):
+                h.update(b)
+                got += len(b)
+                if got > 64 * 1024:
+                    return False
+            digest = h.hexdigest()
+        if not M.readme_due(digest):
+            return False
+        dest.write_text(rel, M.readme_text())
+        return True
+    except (MoveError, OSError):
+        return False
+
+
 def probe(dest) -> Dict:
     """Measure the drive (SPEC.md "The check before a move"): write speed, read speed, cost of one file."""
     rel = M.ROOT + "/.ark-speedtest"
@@ -394,15 +435,22 @@ def probe(dest) -> Dict:
     return {"writeBps": n / write_s, "readBps": (m / read_s) if m else 0.0, "perFileS": per_file, "measured": now_iso()}
 
 
-def check_drive(dest, device: str, measure: bool = True) -> Dict:
-    """Connect, make sure ARK Cleanup's folders and the marker are there, and measure the drive."""
+def check_drive(dest, device: str, measure: bool = True, expect: Optional[str] = None, label: str = "") -> Dict:
+    """Connect, make sure ARK Cleanup's folders and the marker are there, and measure the drive.
+
+    expect: signing in again to the backup's drive (SPEC.md "Signing in again proves the drive"). Its marker must be
+    that id: another one, or none, raises NotTheDrive (label: the drive's name, for the words) before anything is
+    written, so no marker is ever made on whatever answered at the drive's address."""
     dest.connect()
+    if expect is not None and read_marker(dest) != expect:
+        raise NotTheDrive(label)
     dest.makedirs(M.ROOT)
     mid = read_marker(dest)
     if not mid:
         mid = str(uuid.uuid4())
         dest.write_text(M.ROOT + "/" + M.MARKER, json.dumps({"app": "ARK Cleanup", "v": 1, "id": mid, "created": now_iso()}))
     dest.makedirs(M.ROOT + "/" + M.device_folder(device))
+    ensure_readme(dest)
     out = {"id": mid, "free": dest.free(), "fs": dest.fs(), "speed": None}
     if measure and dest.kind != "cloud":      # a speed test in a cloud folder would be uploaded
         out["speed"] = probe(dest)
@@ -1048,7 +1096,7 @@ class Mover:
         if fresh:
             f["size"], f["mtime"], f["offset"], f["chunks"] = st.st_size, mtime_ms(st), 0, []
         if (dest.fs() or "").lower() in M.FAT_NAMES and f["size"] > M.FAT_LIMIT:
-            f["state"], f["reason"] = "skipped", "it is over 4 GB and the drive's format (FAT32) cannot hold it"
+            f["state"], f["reason"] = "skipped", TOO_BIG
             self._save(force=True)
             return
         dest.makedirs(d)
@@ -1239,7 +1287,7 @@ class Mover:
 
     def _flush_index(self) -> None:
         if self._index is not None and self._index_dirty and self.dest is not None:
-            self.dest.write_text(self._index_rel(), json.dumps(self._index, ensure_ascii=False, indent=1))
+            self.dest.write_text(self._index_rel(), json_text(self._index, indent=1))
             self._index_dirty, self._index_at = 0, time.monotonic()
 
     def _record(self, f: dict, kept: bool = False) -> None:
@@ -1412,5 +1460,5 @@ class Mover:
 
 
 __all__ = ["Mover", "Drives", "MovedList", "Releases", "WorkLock", "make_dest", "check_drive", "plan_files", "probe",
-           "relative_for", "new_file", "read_index", "read_marker", "moved_record", "remembered", "human", "ADVICE",
+           "relative_for", "new_file", "read_index", "read_marker", "ensure_readme", "moved_record", "remembered", "human", "ADVICE",
            "NotHome", "SignIn", "Refused"]

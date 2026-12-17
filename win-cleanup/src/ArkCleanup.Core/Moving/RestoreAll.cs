@@ -19,7 +19,11 @@ public sealed record RestoreFolder
 
 public sealed record RestoreProgress(int Done, int Total);
 
-public sealed record RestoreResult(int Restored, int AlreadyHere, int Failed, long Bytes);
+public sealed record RestoreResult(int Restored, int AlreadyHere, int Failed, long Bytes)
+{
+    /// <summary>"" or why nothing was brought back: SPEC.md's busy words when a move or a backup keeps the drive (<see cref="RestoreAll.RunHoldingAsync"/>).</summary>
+    public string Error { get; init; } = "";
+}
 
 /// <summary>What a restore would need: the files not already here, their size, and this PC's free room (fit_check decides).</summary>
 public sealed record RestoreCheck(int ToCopy, int AlreadyHere, long Needed, long Free, bool Fits);
@@ -73,7 +77,7 @@ public static class RestoreAll
         {
             using var doc = JsonDocument.Parse(bytes);
             if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array) return null;
-            string device = doc.RootElement.TryGetProperty("device", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() ?? "" : "";
+            string device = Text(doc.RootElement, "device") ?? "";
             var list = new List<DriveIndexEntry>();
             foreach (var e in files.EnumerateArray())
                 if (Sound(e) is { } entry) list.Add(entry);
@@ -83,20 +87,31 @@ public static class RestoreAll
     }
 
     /// <summary>
-    /// An entry that may be used (SPEC.md): "remote" is a string naming a file inside the device folder (not empty, no
-    /// backslash or NUL, and no empty, "." or ".." segment, so it cannot start with "/" or climb out), and "size"
-    /// (0 or more) and "mtime" are whole numbers. Anything else: null.
+    /// An entry that may be used (SPEC.md): "remote" is a string naming a file inside the device folder
+    /// (<see cref="MoveCore.SoundRemote"/>: not empty, no backslash or NUL, and no empty, "." or ".." segment, so it
+    /// cannot start with "/" or climb out), and "size" (0 or more) and "mtime" are whole numbers. Anything else: null.
+    /// So is an entry with a name no text can hold (a lone half of a UTF-16 pair): it is skipped and stops nothing. And
+    /// an entry Check my backup marked damaged (<see cref="MoveCore.IsDamaged"/>) is no copy to bring back.
     /// </summary>
     internal static DriveIndexEntry? Sound(JsonElement e)
     {
-        if (e.ValueKind != JsonValueKind.Object) return null;
-        if (!e.TryGetProperty("remote", out var r) || r.ValueKind != JsonValueKind.String) return null;
+        if (e.ValueKind != JsonValueKind.Object || MoveCore.IsDamaged(e)) return null;
         if (!e.TryGetProperty("size", out var s) || s.ValueKind != JsonValueKind.Number || !s.TryGetInt64(out long size) || size < 0) return null;
         if (!e.TryGetProperty("mtime", out var m) || m.ValueKind != JsonValueKind.Number || !m.TryGetInt64(out long mtime)) return null;
-        string remote = r.GetString() ?? "";
-        if (remote.Length == 0 || remote.Contains('\\') || remote.Contains('\0') || remote.Split('/').Any(p => p is "" or "." or "..")) return null;
-        static string Text(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-        return new DriveIndexEntry { Remote = remote, Source = Text(e, "source"), Size = size, Mtime = mtime, Sha256 = Text(e, "sha256"), Moved = Text(e, "moved") };
+        string? remote = Text(e, "remote"), source = Text(e, "source", ""), sha256 = Text(e, "sha256", ""), moved = Text(e, "moved", "");
+        if (!MoveCore.SoundRemote(remote) || source is null || sha256 is null || moved is null) return null;
+        return new DriveIndexEntry { Remote = remote!, Source = source, Size = size, Mtime = mtime, Sha256 = sha256, Moved = moved };
+    }
+
+    /// <summary>
+    /// A text member: its text; <paramref name="missing"/> when it is not there or not text; null when it cannot be
+    /// read as text at all (a lone half of a UTF-16 pair).
+    /// </summary>
+    private static string? Text(JsonElement o, string name, string? missing = null)
+    {
+        if (!o.TryGetProperty(name, out var v) || v.ValueKind != JsonValueKind.String) return missing;
+        try { return v.GetString(); }
+        catch (InvalidOperationException) { return null; }
     }
 
     /// <summary>
@@ -204,10 +219,11 @@ public static class RestoreAll
                     if (folder.Own && store is not null)
                         foreach (var m in moved.Where(m => !m.BroughtBack && m.DriveId == driveId && m.Remote == remote)) store.MarkBroughtBack(m.Id);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException or SecurityException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException or SecurityException
+                                               or ArgumentException or NotSupportedException)
                 {
                     if (ex is DriveGoneException) throw;
-                    failed++;
+                    failed++;               // one entry the index got wrong stops nothing
                 }
             }
             progress?.Report(new RestoreProgress(done, folder.Files.Count));
@@ -221,6 +237,65 @@ public static class RestoreAll
             });
         }
         return new RestoreResult(restored, here, failed, bytes);
+    }
+
+    /// <summary>
+    /// Bring everything back as the screen starts it: it holds the drive like any other work (SPEC.md "Bring everything
+    /// back"), then <see cref="RunAsync"/>. While it runs no backup run, Check my backup or Make room works on the drive
+    /// (they find backup.lock held: a check and Make room now say SPEC.md's busy words, a backup run waits for its next
+    /// turn). A backup already at work gives way after its current chunk, as it does to a move by hand, and is waited
+    /// for up to <paramref name="wait"/> (60 s when left out). When a move or a backup keeps the drive, nothing is
+    /// brought back and <see cref="RestoreResult.Error"/> has the busy words.
+    /// </summary>
+    public static async Task<RestoreResult> RunHoldingAsync(IMoveTarget target, RestoreFolder folder, string profile, DriveRecord drive, MoveStore store,
+        IProgress<RestoreProgress>? progress, Action<AuditRecord>? audit, CancellationToken ct, TimeSpan? wait = null)
+    {
+        string why = "";
+        using var held = await HoldAsync(store, wait ?? TimeSpan.FromSeconds(60), w => why = w, ct).ConfigureAwait(false);
+        if (held is null) return new RestoreResult(0, 0, 0, 0) { Error = why };
+        return await RunAsync(target, folder, profile, drive.Id, drive.Label, store, progress, audit, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Holds the drive for Bring everything back: move.lock first, as a move by hand takes it, so a backup at work (in
+    /// this app or the scheduled task) stops after its current chunk; then backup.lock, which a backup run, a check and
+    /// Make room now all take, waited for up to <paramref name="wait"/>. Null, with the busy words told to
+    /// <paramref name="why"/>, when a move holds the drive or the backup does not let go in time.
+    /// </summary>
+    public static async Task<IDisposable?> HoldAsync(MoveStore store, TimeSpan wait, Action<string>? why, CancellationToken ct)
+    {
+        var move = store.TryLock(MoveStore.MoveLock, tries: 1);
+        if (move is null) { why?.Invoke(MoveWords.BusyWithMove); return null; }
+        try
+        {
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            IDisposable? backup;
+            while ((backup = store.TryLock(MoveStore.BackupLock, tries: 1)) is null)
+            {
+                if (waited.Elapsed >= wait)
+                {
+                    move.Dispose();
+                    why?.Invoke(MoveWords.BusyWithBackup);
+                    return null;
+                }
+                await Task.Delay(100, ct).ConfigureAwait(false);
+            }
+            return new Both(move, backup);
+        }
+        catch
+        {
+            move.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class Both(IDisposable first, IDisposable second) : IDisposable
+    {
+        public void Dispose()
+        {
+            second.Dispose();
+            first.Dispose();
+        }
     }
 
     /// <summary>

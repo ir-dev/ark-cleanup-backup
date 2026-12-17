@@ -39,6 +39,13 @@ public sealed class AppServices
     public required DriveService Drives { get; init; }
     /// <summary>Remembered drives, move journals and the Moved list, in the data folder.</summary>
     public required MoveStore Moves { get; init; }
+    /// <summary>
+    /// The per-user scheduled task that wakes Back up by itself (Windows' installed and portable editions,
+    /// <see cref="BackupScheduler.KeepsTask"/>); none on the sample PC and in tests.
+    /// </summary>
+    public IBackupSchedule BackupSchedule { get; init; } = NoBackupSchedule.Instance;
+    /// <summary>The app's own executable, which the scheduled task starts with <see cref="BackupTask.Switch"/>.</summary>
+    public string Exe { get; init; } = "";
 
     /// <summary>"Move to a drive" is offered: policy allows it and the PC is not report-only.</summary>
     public bool CanMove => Policy.AllowMoveToDrive && !Policy.ReportOnly;
@@ -63,6 +70,7 @@ public sealed class AppServices
             Inspector = w.Inspector, Startup = w.Startup, Settings = new SettingsStore(Path.Combine(w.DataDir, "settings.json")),
             Processes = () => new SystemProcessProbe(), WhoHolds = LockInspector.WhoHolds, DataDir = w.DataDir,
             Drives = new WindowsDriveService(w.Policy, w.Shell), Moves = new MoveStore(w.DataDir),
+            BackupSchedule = new WindowsBackupSchedule(w.Edition, Environment.ProcessPath), Exe = Environment.ProcessPath ?? "",
             Elevate = async cancel =>
             {
                 await gate.WaitAsync(cancel).ConfigureAwait(false);
@@ -82,15 +90,21 @@ public sealed class AppServices
             ? text.Replace(drive, "C:", StringComparison.Ordinal).Replace('/', '\\')
             : text;
 
-    /// <remarks><paramref name="drives"/>: a screen test's own drives (an FTP server to choose a folder on) in place of the sample's.</remarks>
-    public static AppServices Sample(string baseDir, ArkCleanupPolicy? policy = null, bool canElevate = true, TimeProvider? time = null, DriveService? drives = null)
+    /// <remarks>
+    /// <paramref name="drives"/>: a screen test's own drives (an FTP server to choose a folder on) in place of the sample's.
+    /// <paramref name="edition"/> and <paramref name="schedule"/>: a screen test of another edition's backup (the Store
+    /// edition, which keeps no task) and a pretend Task Scheduler, never the real one.
+    /// </remarks>
+    public static AppServices Sample(string baseDir, ArkCleanupPolicy? policy = null, bool canElevate = true, TimeProvider? time = null, DriveService? drives = null,
+        EditionKind edition = EditionKind.Sample, IBackupSchedule? schedule = null)
     {
         var s = SampleMachine.Build(baseDir, time, canElevate);
         string data = Path.Combine(baseDir, "ARK-Cleanup-data");
         return new AppServices
         {
             Folders = s.Folders, Facts = s.Facts, Shell = s.Shell, Policy = policy ?? ArkCleanupPolicy.None,
-            Edition = new EditionInfo(EditionKind.Sample, canElevate, false), Audit = new AuditLog(Path.Combine(data, "audit"), edition: "Sample PC", time: time),
+            Edition = new EditionInfo(edition, canElevate, false), Audit = new AuditLog(Path.Combine(data, "audit"), edition: "Sample PC", time: time),
+            BackupSchedule = schedule ?? NoBackupSchedule.Instance, Exe = Path.Combine(baseDir, "ArkCleanup.exe"),
             Inspector = s.Inspector, Startup = new SampleStartupApps(), Settings = new SettingsStore(Path.Combine(data, "settings.json")),
             Processes = () => NoProcesses.Instance, DataDir = data, Time = time ?? TimeProvider.System,
             Drives = drives ?? new SampleDriveService(baseDir, policy ?? ArkCleanupPolicy.None), Moves = new MoveStore(data),

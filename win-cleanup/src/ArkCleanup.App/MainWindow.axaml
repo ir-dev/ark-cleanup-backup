@@ -44,6 +44,9 @@
           <Button Classes="nav" Classes.active="{Binding IsClean}" Command="{Binding ShowCleanCommand}" AutomationProperties.Name="Clean">
             <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Data="{StaticResource IconClean}" /><TextBlock Text="Clean" Foreground="{Binding $parent[Button].Foreground}" /></StackPanel>
           </Button>
+          <Button Classes="nav" Classes.active="{Binding IsBackup}" Command="{Binding ShowBackupCommand}" AutomationProperties.Name="{x:Static mv:MoveWords.BackupTitle}">
+            <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Data="{StaticResource IconBackup}" /><TextBlock Text="{x:Static mv:MoveWords.BackupNav}" Foreground="{Binding $parent[Button].Foreground}" /></StackPanel>
+          </Button>
           <Button Classes="nav" Classes.active="{Binding IsSystem}" Command="{Binding ShowSystemCommand}" AutomationProperties.Name="Windows">
             <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Data="{StaticResource IconWindows}" /><TextBlock Text="Windows" Foreground="{Binding $parent[Button].Foreground}" /></StackPanel>
           </Button>
@@ -74,6 +77,7 @@
               <DataTemplate DataType="vm:AppsPageViewModel"><views:AppsView /></DataTemplate>
               <DataTemplate DataType="vm:InsightsPageViewModel"><views:InsightsView /></DataTemplate>
               <DataTemplate DataType="vm:SettingsPageViewModel"><views:SettingsView /></DataTemplate>
+              <DataTemplate DataType="vm:BackupViewModel"><views:BackupView /></DataTemplate>
             </ContentControl.DataTemplates>
           </ContentControl>
         </ScrollViewer>
@@ -124,6 +128,42 @@
           </ContentControl.DataTemplates>
         </ContentControl>
       </ScrollViewer>
+    </Panel>
+
+    <!-- Back up by itself: the folder on the drive for a folder of your own (SPEC.md "Folders of your own") -->
+    <Panel Grid.RowSpan="2" IsVisible="{Binding Backup.IsMapOpen}" Background="{DynamicResource ScrimBrush}">
+      <Border Classes="card" Width="580" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,24" Margin="24">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h1 wrap" Text="{Binding Backup.MapTitle}" />
+          <TextBlock Classes="wrap" FontWeight="SemiBold" Text="{Binding Backup.MapFolder}" />
+          <TextBlock Classes="muted small wrap" Margin="0,6,0,0" Text="{Binding Backup.MapField}" />
+          <TextBox Text="{Binding Backup.MapTarget}" MaxLength="400" AutomationProperties.Name="{Binding Backup.MapField}">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding Backup.MapGoCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <TextBlock Classes="muted small wrap" Text="{Binding Backup.MapWhere}" />
+          <TextBlock Classes="muted small wrap" Text="{Binding Backup.MapNote}" IsVisible="{Binding Backup.HasMapNote}" />
+          <Border Classes="warn" IsVisible="{Binding Backup.HasMapWarn}"><TextBlock Text="{Binding Backup.MapWarn}" /></Border>
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Cancel}" Command="{Binding Backup.MapCancelCommand}" />
+            <Button Classes="primary big" Content="{Binding Backup.MapGoText}" Command="{Binding Backup.MapGoCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Panel>
+
+    <!-- Back up by itself: asking once (Make room now, removing a folder of your own) -->
+    <Panel Grid.RowSpan="2" IsVisible="{Binding Backup.IsAsking}" Background="{DynamicResource ScrimBrush}">
+      <Border Classes="card" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,24" Margin="24">
+        <StackPanel Spacing="16">
+          <TextBlock Classes="wrap" FontSize="16" Text="{Binding Backup.AskText}" />
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Cancel}" Command="{Binding Backup.AskNoCommand}" />
+            <Button Classes="primary big" Content="{Binding Backup.AskYesText}" Command="{Binding Backup.AskYesCommand}" IsDefault="True" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
     </Panel>
   </Grid>
 </Window>

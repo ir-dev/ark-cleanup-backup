@@ -21,7 +21,7 @@ public partial class App : Application
         {
             var services = ServicesOverride ?? AppServices.Create(Program.SampleRequested);
             var vm = CreateViewModel(services);
-            desktop.MainWindow = new MainWindow { DataContext = vm, AutoScan = true };
+            desktop.MainWindow = new MainWindow { DataContext = vm, AutoScan = true, AutoBackup = true };
         }
         base.OnFrameworkInitializationCompleted();
     }

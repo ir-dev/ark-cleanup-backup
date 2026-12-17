@@ -84,6 +84,17 @@ implementation.
 
 The panel directly under the three cards. Rules and wording: [../move-spec/SPEC.md](../move-spec/SPEC.md).
 
+* **The answer first** (third round, SPEC.md "A backup a family can live with"): the panel opens with one headline,
+  one sentence and at most one button, from `movecore.backup_health` and `health_words`: *Not backed up yet* with
+  **Set up backup**, *Everything is safe*, *3 new files are waiting*, *Not backed up for 9 days* with **Back up
+  now** and the reason ("Waiting for My Passport. Check that it is plugged in and switched on."), *… needs you to
+  sign in again* with **Sign in**, *Some copies on … are damaged* with **OK**, *1 file cannot be backed up* (a file
+  over 4 GB on a FAT32 drive, or one the app may not read: named, and the backup is not called late for it).
+  **Sign in** sends the drive's marker id with the check (`/api/drives/check` `expect`): the drive at that address
+  must hold it, and no marker is made there; another drive, or a new disk, gets *This is not {drive}* and nothing
+  is written or remembered (SPEC.md "Signing in again proves the drive"). `Backup.status()` gives them; times read
+  "today at 7:42", or "today at 7:42 PM" when the Mac uses a 12-hour clock (`backup.said_when`; the page sends
+  `X-Ark-Clock`).
 * **What it does:** keeps the chosen folders (`~/Pictures` and `~/Movies`; photos and videos unless *Everything in
   these folders* is chosen) copied to one drive, newest first, through the same journal, chunks and read-back check
   as a move. The original stays. Hidden files, links, packages such as a `.photoslibrary`, online-only cloud files
@@ -112,13 +123,46 @@ The panel directly under the three cards. Rules and wording: [../move-spec/SPEC.
   only when the Mac is almost full, or each one as soon as its copy is checked (in the same run). **Make room now** does it once, after asking, in the background.
   Just before each removal the copy is read back from the drive and compared with the original (SHA-256 of both,
   `Backup._same_copy`); a copy that is gone or differs keeps its original and is copied again at the next run. The
-  drive's index never decides what is removed: only files the backup itself would copy today are candidates
-  (`backup.would_back_up`). What it removed shows under *Moved to a drive*, with *Bring back*.
+  drive's index never decides what is removed: only files the backup itself would copy today, in a chosen folder
+  and of the kinds chosen, are candidates (`backup.would_back_up`). What it removed shows under *Moved to a drive*,
+  with *Bring back*.
 * **Bring everything back** reads the drive's own index and copies everything back, on this Mac or a new one, with
-  a check of each file and a resume of half-copied ones. An index written by another device is not trusted: its files
+  a check of each file and a resume of half-copied ones. A copy Check my backup marked damaged is left out, so the
+  newest copy that is not damaged stands for its file. An index written by another device is not trusted: its files
   never land in `~/Library`, hidden folders or outside the home folder (`movecore.restore_relative`).
-* **What it keeps:** `backup.json` (the choices and the last run), `backed.json` (what is already safe, so a run
-  need not read the drive first), `release.json` (cloud copies still waiting to become online-only).
+* **After the copying** (`Backup._after_run`), in a run that reached the drive: a few copies are read back once a day
+  (automatic runs only), this Mac's `.ark-status.json` is written when it says something new or a day has passed (an
+  idle hourly run leaves the drive untouched), the other devices' status files are read into `family.json` (only
+  while the drive still holds the backup's marker; this Mac and at most 49 others), and `Read me first.txt` is
+  written when `movecore.readme_due` says so. Each step is on its own: one that fails never stops the next, and
+  nothing there can fail the run.
+* **Everyone on the drive:** one line per device folder on the drive, this Mac first ("Pixel 8 · 4212 files · 38 GB ·
+  safe as of today at 7:42", or "not backed up for 12 days"), and how long the drive's room lasts at the rate the
+  household adds files ("My Passport has room for about 16 more months of new files."). A status file is a file on a
+  drive: its words are only shown, as text, never acted on (`movecore.family_rows`).
+* **Check my backup** reads copies back and compares their SHA-256 with the index (`Backup._check`; 50 copies or
+  512 MB a day by itself, 200 or 2 GB when pressed). A copy is damaged only after two reads disagree while the drive
+  still holds the backup's marker: a drive that went away, another in its place, or one that wants a new sign-in
+  calls nothing damaged. The check after a run goes by the time the copying ended, so it never reads back what that
+  run just copied, and the run's `safe` is counted after it. A
+  damaged copy whose original is still here and still backed up is renamed "name (damaged).ext" and copied again;
+  one whose original is here but no longer backed up is marked `damaged` in the index; one whose original is gone is
+  marked and named in the answer. An original this Mac cannot look at just now (no permission, a disk not
+  connected) leaves the copy for next time: it is never called lost. A marked entry is no copy anywhere
+  (`movecore.is_damaged`). `checkedAt` moves on only when a check went through everything it picked. It never
+  deletes anything, here or on the drive.
+* **The drive explains itself:** the drive check writes `ARK Cleanup/Read me first.txt` (`mover.ensure_readme`,
+  `movecore.readme_text`): what the folder is, how to get the files back with or without the app, and how to move to
+  a bigger drive (copy the whole folder; the backup carries on there, copying only what is new). It is written only
+  when there is none or the file is exactly an older version's text (`movecore.readme_due`, `README_OLD`), so notes
+  the family adds to it are kept.
+* **Files that cannot be backed up:** a file over 4 GB on a FAT32 drive, or one the app may not read, is counted in
+  `cannot` (with the reason and up to three names) instead of failing the run, so the rest is copied and the answer
+  never turns into "Not backed up for 8 days" because of one file.
+* **What it keeps:** `backup.json` (the choices and the last run, `since`, what the last check found, the files that
+  cannot be backed up),
+  `backed.json` (what is already safe, so a run need not read the drive first), `family.json` (what the last run saw
+  on the drive), `release.json` (cloud copies still waiting to become online-only).
 * **Testing by hand:** `../move-spec/test-drive/rig.sh up` starts SMB and FTP servers in Docker. An exFAT disk
   image makes a real plugged-in drive: `hdiutil create -size 300m -fs ExFAT -volname ARKTEST /tmp/t.dmg` and
   `hdiutil attach -nobrowse /tmp/t.dmg`.
@@ -237,7 +281,13 @@ app-mode API, the server stopping on Quit, and that every launcher answers `--ve
 
 `tests/test_backup.py` covers Back up by itself (a run, what it skips, the waits, a cut mid-file that carries on by
 itself, back-off), Make room, Bring everything back (this Mac, another device's folder, a tampered index), cloud
-folders, the LaunchAgent file and the lock between a move and a backup. Its servers-beyond-home tests need the test
+folders, the LaunchAgent file and the lock between a move and a backup; and the third round (`Family`, `SaidWhen`):
+the answer, the status file and Everyone on the drive with hostile status files, an idle run that writes nothing,
+the Read me (the family's notes kept), Check my backup (damaged, missing, lost, a drive that stops answering or is
+swapped mid-check or wants a new sign-in, one bad read, a tampered index, an original it may not read, a disk not
+connected, online-only cloud copies, a move that asks for the drive mid-file, a file whose kind is no longer chosen,
+a tap during a check), a damaged copy left out of Bring everything back, a file too big for FAT32, names no path can
+hold, the room line and moving to a bigger drive. Its servers-beyond-home tests need the test
 drive.
 
 `tests/test_move.py` covers Move to a drive: every section of the shared vectors, the engine against a folder

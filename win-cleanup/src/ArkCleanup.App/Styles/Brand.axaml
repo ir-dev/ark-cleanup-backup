@@ -208,6 +208,73 @@
     <Setter Property="Background" Value="{DynamicResource SoftBrush}" />
   </Style>
 
+  <!-- Back up by itself: the answer's tone (safe calm; waiting, first and working neutral; late, act and cannot a
+       caution; damaged in red; off quiet), as the Mac shows it -->
+  <Style Selector="Border.answer">
+    <Setter Property="Background" Value="{DynamicResource SoftBrush}" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="18,14" />
+  </Style>
+  <Style Selector="Border.answer.safe">
+    <Setter Property="Background" Value="{DynamicResource GreenSoftBrush}" />
+  </Style>
+  <Style Selector="Border.answer.neutral">
+    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+  </Style>
+  <Style Selector="Border.answer.caution">
+    <Setter Property="Background" Value="{DynamicResource AmberSoftBrush}" />
+  </Style>
+  <Style Selector="Border.answer.damaged">
+    <Setter Property="Background" Value="{DynamicResource RedSoftBrush}" />
+  </Style>
+  <Style Selector="Ellipse.mark">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+    <Setter Property="Fill" Value="{DynamicResource MutedBrush}" />
+  </Style>
+  <Style Selector="Ellipse.mark.safe">
+    <Setter Property="Fill" Value="{DynamicResource GreenBrush}" />
+  </Style>
+  <Style Selector="Ellipse.mark.neutral">
+    <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Ellipse.mark.caution">
+    <Setter Property="Fill" Value="{DynamicResource AmberBrush}" />
+  </Style>
+  <Style Selector="Ellipse.mark.damaged">
+    <Setter Property="Fill" Value="{DynamicResource RedBrush}" />
+  </Style>
+  <Style Selector="TextBlock.caution">
+    <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+  </Style>
+  <Style Selector="TextBlock.bad">
+    <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+  </Style>
+  <Style Selector="TextBlock.own">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.hint">
+    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,6" />
+  </Style>
+  <!-- a whole card that opens a page (the backup's card on the first screen) -->
+  <Style Selector="Button.cardlink">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="22" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.cardlink:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SoftBrush}" />
+  </Style>
+  <Style Selector="Button.cardlink:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SoftBrush}" />
+  </Style>
+
   <Style Selector="ProgressBar.meter">
     <Setter Property="Height" Value="8" />
     <Setter Property="MinHeight" Value="8" />

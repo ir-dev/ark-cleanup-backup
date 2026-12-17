@@ -4,7 +4,9 @@ import co.immanuel.arkcleanup.core.MoveCore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -82,11 +84,14 @@ class MoveVectorsTest {
 
     /** Every section of the file has a test here: a section added to the vectors fails until its test is written. */
     @Test fun everySectionIsTested() {
-        assertEquals(2, v.getInt("version"))
+        assertEquals(3, v.getInt("version"))
         val known = setOf("about", "version", "constants", "is_home_address", "safe_name", "remote_path", "collision_name", "part_name", "resume_from",
             "chunk_count", "fit_check", "device_space_tight", "estimate", "eta_text", "diagnose", "should_pause", "constants2", "server_trust", "is_memory",
             "auto_may_run", "auto_retry_seconds", "auto_due", "backup_pick", "room", "free_up_pick", "restore_relative", "restore_pick",
-            "folder_name_ok", "ftp_folder", "clean_target", "target_problem", "dropbox_content_hash", "quick_xor_hash")
+            "folder_name_ok", "ftp_folder", "clean_target", "target_problem", "dropbox_content_hash", "quick_xor_hash",
+            "constants3", "iso_seconds", "index_totals", "family_rows", "health_days", "backup_health", "health_words", "family_line", "check_pick",
+            "check_text", "damaged_name", "runway", "nudge_due", "readme",
+            "is_damaged", "as_of", "cannot_why", "sound_remote", "check_candidates", "readme_due")
         assertEquals(emptySet<String>(), v.keys().asSequence().toSet() - known)
         assertEquals(emptySet<String>(), known - v.keys().asSequence().toSet())
     }
@@ -126,7 +131,7 @@ class MoveVectorsTest {
 
     @Test fun backupPick() = rows("backup_pick").forEach { r ->
         val files = r.objects("files").map { MoveCore.Local(it.getString("id"), it.getString("source"), it.getString("name"), it.getLong("size"), it.getLong("mtime")) }
-        val index = r.objects("index").map { MoveCore.Held(it.strOrNull("source"), it.longOrNull("size"), it.longOrNull("mtime")) }
+        val index = r.objects("index").map { MoveCore.Held(it.strOrNull("source"), it.longOrNull("size"), it.longOrNull("mtime"), MoveCore.isDamaged(it)) }
         assertEquals(r.toString(), r.getJSONArray("out").strings(), MoveCore.backupPick(files, index, r.getLong("now"), r.getString("kinds")))
     }
 
@@ -166,5 +171,152 @@ class MoveVectorsTest {
         var at = 0; var step = 1
         while (at < data.size) { val n = minOf(step, data.size - at); q.update(data, at, n); at += n; step = step * 3 + 1 }
         assertEquals(r.toString(), r.getString("out"), q.base64())
+    }
+
+    // ------------------------------------------------------------------ the third round (vectors "version": 3): a backup a family can live with
+
+    /** A value as the JSON holds it, null for none and for JSON's null. */
+    private fun JSONObject.raw(k: String): Any? = opt(k).takeIf { it != JSONObject.NULL }
+
+    @Test fun constants3() {
+        val c = v.getJSONObject("constants3")
+        assertEquals(c.getString("status"), MoveCore.STATUS)
+        assertEquals(c.getString("readme"), MoveCore.README)
+        assertEquals(c.getString("readmeFirst"), MoveCore.README_FIRST)
+        assertEquals(c.getInt("staleDays"), MoveCore.STALE_DAYS)
+        assertEquals(c.getInt("checkRestDays"), MoveCore.CHECK_REST_DAYS)
+        assertEquals(c.getInt("checkFiles"), MoveCore.CHECK_FILES)
+        assertEquals(c.getLong("checkBytes"), MoveCore.CHECK_BYTES)
+        assertEquals(c.getInt("checkNowFiles"), MoveCore.CHECK_NOW_FILES)
+        assertEquals(c.getLong("checkNowBytes"), MoveCore.CHECK_NOW_BYTES)
+        assertEquals(c.getLong("checkEvery"), MoveCore.CHECK_EVERY)
+        assertEquals(c.getInt("recentDays"), MoveCore.RECENT_DAYS)
+        assertEquals(c.getInt("nudgeDays"), MoveCore.NUDGE_DAYS)
+        assertEquals(c.getLong("maxCount"), MoveCore.MAX_COUNT)
+        assertEquals(c.getInt("statusMaxBytes"), MoveCore.STATUS_MAX_BYTES)
+        assertEquals(c.getInt("familyMax"), MoveCore.FAMILY_MAX)
+        assertEquals(c.getJSONArray("systems").strings(), MoveCore.SYSTEMS)
+        assertEquals(c.getJSONArray("readmeOld").strings(), MoveCore.README_OLD)
+        assertEquals(c.getString("fat32Reason"), MoveCore.FAT32_REASON)
+        assertEquals(c.getString("deniedReason"), MoveCore.DENIED_REASON)
+        // The engine's own reasons are these texts, so cannotWhy knows them.
+        assertEquals(MoveCore.FAT32_REASON, co.immanuel.arkcleanup.core.Reasons.FAT)
+        assertEquals(MoveCore.DENIED_REASON, co.immanuel.arkcleanup.core.Reasons.NOT_ALLOWED)
+        assertEquals(19, c.length())
+    }
+
+    @Test fun isoSeconds() = rows("iso_seconds").forEach { assertEquals(it.toString(), it.getLong("out"), MoveCore.isoSeconds(it.raw("in"))) }
+
+    /** The arithmetic in isoSeconds against the library, day by day across leap years and centuries. */
+    @Test fun isoSecondsAgreesWithTheCalendar() {
+        for (year in listOf(1970, 1999, 2000, 2024, 2026, 2100, 2400)) for (month in 1..12) {
+            val last = java.time.YearMonth.of(year, month).lengthOfMonth()
+            for (day in listOf(1, 15, last)) {
+                val text = String.format(java.util.Locale.ROOT, "%04d-%02d-%02dT13:14:15Z", year, month, day)
+                assertEquals(text, java.time.LocalDateTime.of(year, month, day, 13, 14, 15).toEpochSecond(java.time.ZoneOffset.UTC), MoveCore.isoSeconds(text))
+            }
+        }
+    }
+
+    @Test fun indexTotals() = rows("index_totals").forEach { r ->
+        val o = r.getJSONObject("out")
+        assertEquals(r.toString(), MoveCore.Totals(o.getLong("files"), o.getLong("bytes"), o.getLong("recent")), MoveCore.indexTotals(r.objects("entries"), r.getLong("now")))
+    }
+
+    private fun familyRow(o: JSONObject) = MoveCore.FamilyRow(o.optString("folder", ""), o.optString("device", ""), o.optString("system", ""), o.optLong("files", -1),
+        o.optLong("bytes", -1), o.optLong("recent", -1), o.optLong("lastOk", 0), o.optLong("days", -1), o.optBoolean("late", false), o.optBoolean("own", false))
+
+    @Test fun familyRows() = rows("family_rows").forEach { r ->
+        val folders = r.objects("folders").map { MoveCore.FamilyFolder(it.getString("folder"), it.optJSONObject("status")) }
+        assertEquals(r.toString(), r.objects("out").map(::familyRow), MoveCore.familyRows(folders, r.getString("own"), r.getLong("now")))
+    }
+
+    @Test fun healthDays() = rows("health_days").forEach { assertEquals(it.toString(), it.getLong("out"), MoveCore.healthDays(it.getLong("now"), it.longOrNull("lastOk"), it.longOrNull("since"))) }
+
+    @Test fun backupHealth() = rows("backup_health").forEach { r ->
+        val i = r.getJSONObject("in")
+        val s = MoveCore.Health(i.optBoolOrNull("on"), i.optBoolOrNull("drive"), i.optBoolOrNull("running"), i.longOrNull("now"), i.longOrNull("lastOk"), i.longOrNull("since"),
+            i.longOrNull("waiting"), i.strOrNull("wait"), i.longOrNull("damaged"), i.longOrNull("lost"), i.longOrNull("cannot"))
+        assertEquals(r.toString(), r.getString("out"), MoveCore.backupHealth(s))
+    }
+
+    @Test fun healthWords() = rows("health_words").forEach { r ->
+        val f = r.getJSONObject("facts")
+        val facts = MoveCore.Facts(f.strOrNull("device"), f.strOrNull("drive"), f.optLong("days", 0), f.optLong("waiting", 0), f.optLong("safe", 0), f.strOrNull("when"),
+            f.strOrNull("auto"), f.strOrNull("wait"), f.strOrNull("job"), f.strOrNull("progress"), f.optLong("damaged", 0), f.optLong("lost", 0),
+            f.optJSONArray("names")?.strings() ?: emptyList(), f.optLong("cannot", 0), f.strOrNull("why"), f.optJSONArray("cannotNames")?.strings() ?: emptyList())
+        val o = r.getJSONObject("out")
+        assertEquals(r.toString(), MoveCore.Words(o.getString("headline"), o.getString("sentence"), o.getString("button")), MoveCore.healthWords(r.getString("code"), facts))
+    }
+
+    @Test fun familyLine() = rows("family_line").forEach { r ->
+        assertEquals(r.toString(), r.getString("out"), MoveCore.familyLine(familyRow(r.getJSONObject("row")), r.getString("deviceWord"), r.getString("size"), r.getString("when")))
+    }
+
+    @Test fun checkPick() = rows("check_pick").forEach { r ->
+        val entries = r.objects("entries").map { MoveCore.Copy(it.getString("id"), it.getLong("size"), it.getLong("checked")) }
+        assertEquals(r.toString(), r.getJSONArray("out").strings(), MoveCore.checkPick(entries, r.getLong("now"), r.getInt("maxFiles"), r.getLong("maxBytes")))
+    }
+
+    @Test fun checkText() = rows("check_text").forEach {
+        assertEquals(it.toString(), it.getString("out"), MoveCore.checkText(it.getLong("checked"), it.getLong("bad"), it.getString("drive"), it.getLong("skipped")))
+    }
+
+    @Test fun damagedName() = rows("damaged_name").forEach { assertEquals(it.toString(), it.getString("out"), MoveCore.damagedName(it.getString("name"), it.getInt("n"))) }
+
+    @Test fun runway() = rows("runway").forEach { r ->
+        val o = r.getJSONObject("out")
+        assertEquals(r.toString(), MoveCore.Runway(o.getLong("days"), o.getBoolean("tight"), o.getString("text")), MoveCore.runway(r.getLong("free"), r.getLong("recent"), r.getString("drive")))
+    }
+
+    @Test fun nudgeDue() = rows("nudge_due").forEach { assertEquals(it.toString(), it.getBoolean("out"), MoveCore.nudgeDue(it.getLong("now"), it.longOrNull("last"), it.getString("health"))) }
+
+    /** The Read me is the same bytes from every app: its text, its length and its SHA-256. */
+    @Test fun readme() {
+        val r = v.getJSONObject("readme")
+        val text = MoveCore.readmeText()
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        assertEquals(r.getString("name"), MoveCore.README)
+        assertEquals(r.getString("text"), text)
+        assertEquals(r.getInt("bytes"), bytes.size)
+        assertEquals(r.getString("sha256"), co.immanuel.arkcleanup.core.sha256(bytes))
+        assertTrue(text.startsWith(MoveCore.README_FIRST + "\r\n"))
+        assertTrue("plain ASCII, so any editor shows it right", text.all { it.code < 128 })
+        assertFalse("CR LF line ends only", text.replace("\r\n", "").contains('\n'))
+        assertEquals(4, r.length())
+    }
+
+    // ------------------------------------------------------------------ what the review of the Mac reference added (2026-12-16)
+
+    /** The values of a JSON array as the JSON holds them: null for JSON's null, anything else as it is. */
+    private fun JSONArray.values(): List<Any?> = (0 until length()).map { opt(it).takeIf { x -> x != JSONObject.NULL } }
+
+    @Test fun isDamaged() = rows("is_damaged").forEach { assertEquals(it.toString(), it.getBoolean("out"), MoveCore.isDamaged(it.getJSONObject("entry"))) }
+
+    @Test fun isDamagedNeedsAnEntry() {
+        assertFalse(MoveCore.isDamaged(null))
+        assertFalse(MoveCore.isDamaged("2026-12-01T00:00:00Z"))
+    }
+
+    @Test fun asOf() = rows("as_of").forEach { assertEquals(it.toString(), it.getString("out"), MoveCore.asOf(it.getString("in"))) }
+
+    @Test fun cannotWhy() = rows("cannot_why").forEach { assertEquals(it.toString(), it.getString("out"), MoveCore.cannotWhy(it.raw("in"))) }
+
+    @Test fun soundRemote() = rows("sound_remote").forEach { assertEquals(it.toString(), it.getBoolean("out"), MoveCore.soundRemote(it.raw("in"))) }
+
+    @Test fun checkCandidates() = rows("check_candidates").forEach { r ->
+        val want = r.objects("out").map { MoveCore.Copy(it.getString("id"), it.getLong("size"), it.getLong("checked")) }
+        assertEquals(r.toString(), want, MoveCore.checkCandidates(r.getJSONArray("entries").values()))
+    }
+
+    @Test fun readmeDue() = rows("readme_due").forEach { assertEquals(it.toString(), it.getBoolean("out"), MoveCore.readmeDue(it.strOrNull("sha256"))) }
+
+    /** README_OLD is empty in this version; a text an earlier version wrote is due again, in any case of hex. */
+    @Test fun readmeDueRenewsAnOldText() {
+        val old = "ab".repeat(32)
+        assertTrue(MoveCore.readmeDue(old, listOf(old)))
+        assertTrue(MoveCore.readmeDue(old.uppercase(), listOf(old)))
+        assertFalse(MoveCore.readmeDue("cd".repeat(32), listOf(old)))
+        assertTrue(MoveCore.readmeDue(null, listOf(old)))
     }
 }

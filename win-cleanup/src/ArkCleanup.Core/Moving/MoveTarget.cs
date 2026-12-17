@@ -23,12 +23,35 @@ public sealed class LinkOnDriveException : IOException
     public LinkOnDriveException(string message, Exception inner) : base(message, inner) { }
 }
 
+/// <summary>
+/// Signing in again to the backup's drive found another drive at its address, or one with no marker (SPEC.md
+/// "Signing in again proves the drive"): nothing was written there, and the backup keeps its drive.
+/// </summary>
+public sealed class NotTheDriveException : IOException
+{
+    public NotTheDriveException() : base(MoveWords.NotTheDriveText("")) { }
+    public NotTheDriveException(string message) : base(message) { }
+    public NotTheDriveException(string message, Exception inner) : base(message, inner) { }
+}
+
 /// <summary>The drive stopped answering (unplugged, Wi-Fi gone, router restarted).</summary>
 public sealed class DriveGoneException : IOException
 {
     public DriveGoneException() : base(MoveWords.ReasonGone) { }
     public DriveGoneException(string message) : base(message) { }
     public DriveGoneException(string message, Exception inner) : base(message, inner) { }
+}
+
+/// <summary>
+/// The drive asks to be signed in again: an FTP server that now refuses the stored password. It is an
+/// <see cref="UnauthorizedAccessException"/>, so everything that took a refused sign-in as one still does; Check my
+/// backup takes it, as a certificate question (<see cref="ServerTrustException"/>), for a drive that went away.
+/// </summary>
+public sealed class DriveSignInException : UnauthorizedAccessException
+{
+    public DriveSignInException() : base(MoveWords.WrongPassword) { }
+    public DriveSignInException(string message) : base(message) { }
+    public DriveSignInException(string message, Exception inner) : base(message, inner) { }
 }
 
 /// <summary>An address that is not on the home network: refused before any packet is sent.</summary>
@@ -253,8 +276,15 @@ public sealed class FolderTarget(string root, IVolumeInfo? volume = null) : IMov
     {
         string full = Full(path);
         if (!Directory.Exists(full)) return [];
-        return Directory.EnumerateDirectories(full).Select(d => Path.GetFileName(d)!).Order(StringComparer.Ordinal).ToList();
+        // A link that looks like a folder is not listed: nothing below the drive's top folder is ever read through one.
+        return Directory.EnumerateDirectories(full).Where(d => !IsLink(d)).Select(d => Path.GetFileName(d)!).Order(StringComparer.Ordinal).ToList();
     });
+
+    private static bool IsLink(string folder)
+    {
+        try { return new DirectoryInfo(folder).LinkTarget is not null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }     // unreadable: treated as a link
+    }
 
     public Task<bool> IsReachableAsync(CancellationToken ct)
     {

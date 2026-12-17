@@ -115,10 +115,36 @@ data class MovedRec(
     }
 }
 
+/**
+ * JSON text for a file: as org.json writes it, but with a lone surrogate (half of a UTF-16 pair, as in a name from a
+ * drive's index that no path can hold) written as a \u escape. org.json writes one as it is and UTF-8 has no bytes for
+ * it, so the file would hold "?" in its place. Writing the index, a status file or a file of the app's own therefore
+ * never changes such a name, and never fails on one (as the Mac reference's json_text falls back to \u escapes).
+ */
+internal fun jsonText(o: JSONObject, indent: Int = 0): String {
+    val text = if (indent > 0) o.toString(indent) else o.toString()
+    var out: StringBuilder? = null
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (Character.isHighSurrogate(c) && i + 1 < text.length && Character.isLowSurrogate(text[i + 1])) {
+            out?.append(c)?.append(text[i + 1])
+            i += 2
+            continue
+        }
+        if (Character.isSurrogate(c)) {
+            if (out == null) out = StringBuilder(text.length + 16).append(text, 0, i)
+            out.append(String.format(Locale.ROOT, "\\u%04x", c.code))
+        } else out?.append(c)
+        i++
+    }
+    return out?.toString() ?: text
+}
+
 internal fun writeJson(f: File, o: JSONObject) {
     f.parentFile?.mkdirs()
     val tmp = File(f.parentFile, f.name + ".tmp")
-    java.io.FileOutputStream(tmp).use { out -> out.write(o.toString().toByteArray(Charsets.UTF_8)); out.flush(); out.fd.sync() }
+    java.io.FileOutputStream(tmp).use { out -> out.write(jsonText(o).toByteArray(Charsets.UTF_8)); out.flush(); out.fd.sync() }
     if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) throw IOException("could not save ${f.name}") }
 }
 
@@ -326,9 +352,16 @@ object DriveCheck {
         return Speed(n / writeS, if (m > 0) m / readS else 0.0, perFile, nowIso())
     }
 
-    /** Connect, make sure ARK Cleanup's folders and the marker are there, and measure the drive. */
-    fun check(dest: Dest, device: String, measure: Boolean = true): CheckResult {
+    /**
+     * Connect, make sure ARK Cleanup's folders and the marker are there, and measure the drive.
+     *
+     * `expect`: signing in again to the backup's drive (SPEC.md "Signing in again proves the drive"). Its marker must
+     * be that id: another one, or none, throws [NotThisDrive] (`label`: the drive's name, for the words) before
+     * anything is written, so no marker is ever made on whatever answered at the drive's address.
+     */
+    fun check(dest: Dest, device: String, measure: Boolean = true, expect: String? = null, label: String = ""): CheckResult {
         dest.connect()
+        if (expect != null && readMarker(dest) != expect) throw NotThisDrive(label)
         dest.makedirs(MoveCore.ROOT)
         var id = readMarker(dest)
         if (id == null) {
@@ -336,7 +369,56 @@ object DriveCheck {
             dest.writeText(MoveCore.ROOT + "/" + MoveCore.MARKER, JSONObject().put("app", "ARK Cleanup").put("v", 1).put("id", id).put("created", nowIso()).toString())
         }
         dest.makedirs(MoveCore.ROOT + "/" + MoveCore.deviceFolder(device))
+        ensureReadme(dest)
         return CheckResult(id, dest.free(), dest.fs(), if (measure) probe(dest) else null)
+    }
+}
+
+/**
+ * A small text file on a drive, read whole only when it is no longer than `max` bytes and sound UTF-8. Null: it is
+ * longer, or not text. Never more than max + 1 bytes are taken from the drive, whatever the drive says its size is.
+ * Throws MoveError when the drive cannot be asked (or the place is a link, which is never read through).
+ */
+internal fun readSmall(dest: Dest, rel: String, max: Int): String? {
+    val buf = ByteArray(max + 1)
+    val n = dest.read(rel, 0).use { it.readChunk(buf) }
+    if (n > max) return null
+    return try {
+        Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(buf, 0, n)).toString()
+    } catch (e: java.nio.charset.CharacterCodingException) { null }
+}
+
+/** A Read me longer than this is not the app's own, and is not read. */
+private const val README_MAX = 64 * 1024
+
+/**
+ * Make sure the drive explains itself (SPEC.md "The drive explains itself"): write MoveCore.readmeText() into ARK
+ * Cleanup's folder when MoveCore.readmeDue says so, from the SHA-256 of the file's own bytes: when there is none, or
+ * the file there is exactly a text an earlier version wrote (`old`, MoveCore.README_OLD). Anything else of that name
+ * is left as it is: the current text, a file the family made or wrote notes in, one longer than 64 KiB (never read
+ * past that), a folder, or a link (never written through). True when it was written. Never fails a check or a run: a
+ * drive that refuses it simply has no Read me.
+ */
+fun ensureReadme(dest: Dest, old: Collection<String> = MoveCore.README_OLD): Boolean {
+    val rel = MoveCore.ROOT + "/" + MoveCore.README
+    return try {
+        val size = dest.size(rel)
+        var digest: String? = null
+        if (size >= 0) {
+            if (size > README_MAX) return false
+            val buf = ByteArray(README_MAX + 1)
+            val n = dest.read(rel, 0).use { it.readChunk(buf) }
+            if (n > README_MAX) return false
+            digest = sha256(buf, n)
+        } else if (MoveCore.README in dest.listDirs(MoveCore.ROOT)) {
+            return false                // a folder of that name: every destination says -1 for a folder, and it is left alone
+        }
+        if (!MoveCore.readmeDue(digest, old)) return false
+        dest.writeText(rel, MoveCore.readmeText())
+        true
+    } catch (e: IOException) {          // MoveError is one: the drive refused, went away, or a link sits in that place
+        false
     }
 }
 
@@ -541,6 +623,22 @@ class Mover(
         val p = Plan(UUID.randomUUID().toString().take(12), drive, device, files, itemRecs, left, info.free, info.fs, fit, speed, est)
         synchronized(lock) { plans = hashMapOf(p.id to p) }
         return p
+    }
+
+    /**
+     * Check a drive and remember it without planning a move: for Back up by itself and Bring everything back (the Mac's
+     * /api/drives/check). The same check as before a move (the marker, this phone's folder, the Read me), without the
+     * speed test. Answers the drive as it is remembered, and its free room (-1: it does not say). `expect`: signing in
+     * again to the backup's drive, whose marker must be there ([DriveCheck.check]); refused, nothing is remembered.
+     */
+    fun checkDrive(rec: DriveRec, device: String, expect: String? = null): Pair<DriveRec, Long> {
+        val d = makeDest(rec)
+        val info = try { DriveCheck.check(d, device, measure = false, expect = expect, label = rec.label) } finally { try { d.close() } catch (e: Exception) { } }
+        val tls = (d as? TlsAware)?.tls ?: rec.tls
+        val pin = (d as? TlsAware)?.pin ?: rec.pin
+        // The speed measured before an earlier move stays; a drive seen for the first time has none yet.
+        val speed = rec.speed ?: drives.get(info.id)?.speed
+        return drives.remember(rec.copy(id = info.id, fs = info.fs, speed = speed, lastSeen = nowIso(), tls = tls, pin = pin)) to info.free
     }
 
     /** Make the move from a plan (only the files in `only`, when given). run() then does it. */
@@ -1157,6 +1255,9 @@ class Mover(
         if (e == null) e = JSONObject().also { files.put(it) }
         e.put("remote", below).put("source", f.source).put("size", f.size).put("mtime", f.mtime).put("sha256", f.sha256).put("moved", movedAt)
         if (kept) e.put("kept", true) else e.remove("kept")
+        // A new copy: what Check my backup said of the one before (damaged, or when it was found right) is not about it.
+        e.remove("damaged")
+        e.remove("checked")
         indexDirty++
         // After every file whose original was removed; for kept files at least every 20 files or 60 s (and at the
         // end of the run): an entry lost there only costs a second check.
@@ -1170,7 +1271,7 @@ class Mover(
     private fun flushIndex(force: Boolean) {
         val idx = index ?: return
         if (indexDirty == 0 || !(force || indexDirty >= 20 || mono() - indexAt >= 60_000)) return
-        dest!!.writeText(indexRel(), idx.toString(1))
+        dest!!.writeText(indexRel(), jsonText(idx, 1))
         indexDirty = 0
         indexAt = mono()
     }

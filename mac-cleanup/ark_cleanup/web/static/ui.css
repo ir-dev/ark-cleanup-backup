@@ -272,10 +272,39 @@ button, input { font: inherit; color: inherit; }
 .backupBox { padding: 18px 20px; margin-bottom: 20px; }
 .backupBox[hidden] { display: none; }
 .backupBox input { accent-color: var(--accent); }
-.bkHead { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
-.bkHead h2 { margin-bottom: 2px; }
-.bkStatus { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--soft); font-weight: 600; }
-.bkStatus[hidden] { display: none; }
+.bkTitle { margin-bottom: 10px; }
+/* The answer the backup opens with (move-spec/SPEC.md "Is everything safe?"), toned by its code. */
+.bkAnswer { --tone: var(--muted); --tone-soft: var(--soft); display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 14px; background: var(--tone-soft); }
+.bkAnswer[data-health="safe"] { --tone: var(--green); --tone-soft: var(--green-soft); }
+.bkAnswer[data-health="working"], .bkAnswer[data-health="first"], .bkAnswer[data-health="waiting"] { --tone: var(--accent); --tone-soft: var(--accent-soft); }
+.bkAnswer[data-health="late"], .bkAnswer[data-health="act"], .bkAnswer[data-health="cannot"] { --tone: var(--amber); --tone-soft: var(--amber-soft); }
+.bkAnswer[data-health="damaged"] { --tone: var(--red); --tone-soft: var(--red-soft); }
+.bkMark { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--tone); }
+.bkSay { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bkSay b { font-size: 18px; overflow-wrap: anywhere; }
+.bkSay span { color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+.bkSay span:empty { display: none; }
+.bkAnswer .btn[hidden] { display: none; }
+.bkHead { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-top: 12px; }
+.bkHead .sub { margin: 0; }
+.bkRunway { color: var(--muted); font-size: 14px; }
+.bkRunway.tight { color: var(--amber); font-weight: 600; }
+.bkRunway[hidden], .bkHint[hidden] { display: none; }
+.bkHint { background: var(--amber-soft); color: var(--amber); padding: 6px 10px; border-radius: 10px; font-size: 14px; }
+.bkChecked { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.bkChecked.bad { color: var(--red); font-weight: 600; }
+.bkChecked[hidden] { display: none; }
+.bkFamily { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.bkFamily[hidden] { display: none; }
+.bkFamily h3 { margin: 0 0 6px; font-size: 16px; overflow-wrap: anywhere; }
+.bkFamily .sub { margin: 8px 0 0; }
+.bkFamilyRows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.bkFamilyRows li { display: flex; gap: 8px; align-items: baseline; font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+.bkFamilyRows li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.bkFamilyRows li.late::before { background: var(--amber); }
+.bkFamilyRows li.unknown::before { background: var(--line); }
+.bkFamilyRows li.own { font-weight: 600; }
 .bkRows { margin-top: 12px; }
 .bkRow { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
 .bkRow > b { flex: 0 0 64px; }

@@ -104,6 +104,16 @@ class SignIn(MoveError):
     reason = "the user name or password was not accepted"
 
 
+class NotTheDrive(MoveError):
+    """Signing in again to the backup's drive found another drive at its address, or one with no marker (SPEC.md
+    "Signing in again proves the drive"). The screen's title is "This is not {drive}"; this is the sentence under it."""
+
+    def __init__(self, drive: str = ""):
+        d = drive or "the drive"
+        super().__init__("Another drive answers at its address. ARK Cleanup backs up only to the drive it was set up "
+                         "with. If you replaced %s, choose the new one with Change." % d)
+
+
 def check_home(host: str, port: int = 0) -> List[str]:
     """Resolve host and refuse unless every address it gives is on the home network. Returns the addresses."""
     h = (host or "").strip()
@@ -225,7 +235,7 @@ class FolderDest:
                          errno.ESTALE, errno.ENODEV, errno.ECONNRESET, errno.EPIPE):
             return DriveGone()
         if exc.errno == errno.EFBIG:
-            return Refused("it is over 4 GB and the drive's format (FAT32) cannot hold it")
+            return Refused(M.FAT32_REASON)
         return Refused()
 
     def connect(self) -> None:
@@ -246,13 +256,28 @@ class FolderDest:
         return self._fs
 
     def size(self, rel: str) -> int:
+        """The size of rel, -1 when there is nothing of that name. DriveGone when the drive's own folder has gone
+        (unplugged, unmounted): then nothing on it can be said to be missing."""
         try:
             st = os.stat(self._p(rel))
         except FileNotFoundError:
+            if not os.path.isdir(self.root):
+                raise DriveGone()
             return -1
         except OSError as e:
             raise self._wrap(e)
         return st.st_size
+
+    def is_file(self, rel: str) -> bool:
+        """Is rel a file (not a folder, not a link, not anything else)? Check my backup reads and renames only files."""
+        try:
+            return stat.S_ISREG(os.lstat(self._p(rel)).st_mode)
+        except FileNotFoundError:
+            if not os.path.isdir(self.root):
+                raise DriveGone()
+            return False
+        except OSError as e:
+            raise self._wrap(e)
 
     def makedirs(self, rel_dir: str) -> None:
         try:
@@ -727,6 +752,10 @@ class FtpDest:
             return int(r.split()[1])
         except (IndexError, ValueError):
             return -1
+
+    def is_file(self, rel: str) -> bool:
+        """FTP's SIZE answers for files only (a folder gets a 550), so a size is a file."""
+        return self.size(rel) >= 0
 
     def makedirs(self, rel_dir: str) -> None:
         path = ""

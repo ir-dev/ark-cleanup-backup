@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ArkCleanup.App.ViewModels"
              xmlns:c="using:ArkCleanup.App.Controls"
+             xmlns:mv="using:ArkCleanup.Moving"
              x:Class="ArkCleanup.App.Views.CleanView"
              x:DataType="vm:MainViewModel">
   <StackPanel Spacing="18">
@@ -72,6 +73,26 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
     <TextBlock Classes="muted small" Text="{Binding HiddenNote}" IsVisible="{Binding HiddenNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+    <!-- Back up by itself, below the three cards (SPEC.md "The screen in every app"): the screen's answer and its
+         button; anywhere else on the card opens the screen. With the policy's words when the organisation has it off. -->
+    <Border Classes="card" Padding="0">
+      <Button Classes="cardlink" Command="{Binding ShowBackupCommand}" AutomationProperties.Name="{x:Static mv:MoveWords.BackupTitle}">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Ellipse Classes="mark" Classes.safe="{Binding Backup.IsSafe}" Classes.neutral="{Binding Backup.IsNeutral}" Classes.caution="{Binding Backup.IsCaution}"
+                       Classes.damaged="{Binding Backup.IsDamaged}" VerticalAlignment="Center" />
+              <TextBlock Classes="h2" Text="{x:Static mv:MoveWords.BackupTitle}" />
+            </StackPanel>
+            <TextBlock Classes="h3 wrap" Text="{Binding Backup.CardHeadline}" IsVisible="{Binding Backup.Allowed}" />
+            <TextBlock Classes="muted wrap" Text="{Binding Backup.CardSentence}" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="primary" VerticalAlignment="Center" Margin="16,0,0,0" Content="{Binding Backup.Button}"
+                  Command="{Binding Backup.AnswerCommand}" IsVisible="{Binding Backup.HasButton}" IsEnabled="{Binding Backup.CanAnswer}" />
+        </Grid>
+      </Button>
+    </Border>
 
     <Border Classes="card" IsVisible="{Binding HasResult}">
       <StackPanel Spacing="8">

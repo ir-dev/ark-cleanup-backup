@@ -6,8 +6,15 @@
   const S = { data: null, selected: new Set(), view: "home", tier: 1, search: "", showKept: false, open: new Set(), poll: null, hintsDone: false, quit: false };
 
   // ---------------------------------------------------------------- helpers
+  // How this Mac writes the time, 12-hour (7:42 PM) or 24-hour (19:42), so the server says "today at ..." the same way.
+  const CLOCK = (() => {
+    try {
+      const o = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions();
+      return (o.hourCycle ? o.hourCycle === "h11" || o.hourCycle === "h12" : !!o.hour12) ? "12" : "24";
+    } catch (_) { return "24"; }
+  })();
   async function api(path, body) {
-    const opts = { method: body ? "POST" : "GET", headers: { "X-Ark-Cleanup-Token": CFG.token } };
+    const opts = { method: body ? "POST" : "GET", headers: { "X-Ark-Cleanup-Token": CFG.token, "X-Ark-Clock": CLOCK } };
     if (body) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
     const res = await fetch(path, opts);
     const json = await res.json().catch(() => ({}));

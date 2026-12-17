@@ -90,7 +90,7 @@ public sealed class MoveEngineTests : IDisposable
             Assert.Equal(new DateTime(2025, 3, 4, 5, 6, 7, DateTimeKind.Utc), File.GetLastWriteTimeUtc(copy));
         }
         Assert.Equal(
-            ["ARK Cleanup/.ark-destination", "ARK Cleanup/TEST-PC/.ark-index.json", "ARK Cleanup/TEST-PC/Documents/empty.txt",
+            ["ARK Cleanup/.ark-destination", "ARK Cleanup/Read me first.txt", "ARK Cleanup/TEST-PC/.ark-index.json", "ARK Cleanup/TEST-PC/Documents/empty.txt",
              "ARK Cleanup/TEST-PC/Downloads/setup.iso", "ARK Cleanup/TEST-PC/Videos/holiday.mp4"], DriveFilesNow());
         var index = await DriveFiles.ReadIndexAsync(target, "TEST-PC", TestContext.Current.CancellationToken);
         Assert.Equal(["Documents/empty.txt", "Downloads/setup.iso", "Videos/holiday.mp4"], index.Files.Select(e => e.Remote).Order(StringComparer.Ordinal));
@@ -141,6 +141,31 @@ public sealed class MoveEngineTests : IDisposable
         Assert.Equal(victimSum, Sha(victim));
         Assert.True(File.Exists(file), "the original goes only after a real copy was checked");
         Assert.Equal(MoveState.Failed, job.Files.Single().State);
+    }
+
+    [Fact]
+    public async Task A_link_where_the_copy_goes_fails_the_file_and_is_never_written_through()
+    {
+        // SPEC.md "On the drive", Links: a file whose name on the drive is a link fails with "the drive would not
+        // accept it". The link is not written through, renamed or deleted, and the original stays.
+        TestEnv.RequireLinks();
+        var target = new FolderTarget(_drive);
+        var d = await Drive(target);
+        string file = Local("Videos/clip.mp4", 2 * MiB, 11);
+        string victim = Local("Documents/keep.docx", 1 * MiB, 12);
+        string sum = Sha(file), victimSum = Sha(victim);
+        string copy = OnDrive("Videos/clip.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.CreateSymbolicLink(copy, victim);
+        var job = Plan(d, file);
+
+        await Engine(target).RunAsync(job, new MoveControl(), null, TestContext.Current.CancellationToken);
+
+        var f = job.Files.Single();
+        Assert.Equal((MoveState.Failed, MoveWords.ReasonRejected), (f.State, f.Reason));
+        Assert.Equal(sum, Sha(file));
+        Assert.Equal(victimSum, Sha(victim));
+        Assert.Equal(victim, new FileInfo(copy).LinkTarget);
     }
 
     [Fact]
@@ -543,13 +568,17 @@ internal sealed class TestTarget(string root, string? fs = "NTFS") : IMoveTarget
     public Action<string, long, int>? OnWrite { get; set; }
     public Func<string, long, bool>? Corrupt { get; set; }
     public Action<string, string>? OnRename { get; set; }
+    /// <summary>What reading this path gives instead of the file (or what it throws); null: the file itself.</summary>
+    public Func<string, Stream?>? OnRead { get; set; }
+    /// <summary>Called before the size of a path is looked at (the drive may be changed there).</summary>
+    public Action<string>? OnSize { get; set; }
     public long Quota { get; set; } = long.MaxValue;
     public bool WasCut { get; set; }
     public int GoneFor { get; set; }
     public int Opens { get; private set; }
     public int Corrupted { get; set; }
     public long BytesWritten => Interlocked.Read(ref _written);
-    /// <summary>Bytes written to ARK Cleanup's own small files (marker, index).</summary>
+    /// <summary>Bytes written to ARK Cleanup's own small files (marker, index, status file, Read me).</summary>
     public long MetaBytes => Interlocked.Read(ref _meta);
     private long _written, _meta, _used;
 
@@ -565,13 +594,23 @@ internal sealed class TestTarget(string root, string? fs = "NTFS") : IMoveTarget
     }
 
     public Task EnsureFolderAsync(string path, CancellationToken ct) => Gone() ?? _inner.EnsureFolderAsync(path, ct);
-    public Task<long> SizeAsync(string path, CancellationToken ct) => GoneT<long>() ?? _inner.SizeAsync(path, ct);
+    public Task<long> SizeAsync(string path, CancellationToken ct)
+    {
+        if (GoneT<long>() is { } gone) return gone;
+        OnSize?.Invoke(path);
+        return _inner.SizeAsync(path, ct);
+    }
     public async Task<TargetWriter> OpenWriteAsync(string path, long offset, CancellationToken ct)
     {
         if (GoneFor > 0) throw new DriveGoneException();
         return new Writer(this, path, offset, await _inner.OpenWriteAsync(path, offset, ct));
     }
-    public Task<Stream> OpenReadAsync(string path, long offset, CancellationToken ct) => GoneT<Stream>() ?? _inner.OpenReadAsync(path, offset, ct);
+    public Task<Stream> OpenReadAsync(string path, long offset, CancellationToken ct)
+    {
+        if (GoneT<Stream>() is { } gone) return gone;
+        try { return OnRead?.Invoke(path) is { } instead ? Task.FromResult(instead) : _inner.OpenReadAsync(path, offset, ct); }
+        catch (IOException ex) { return Task.FromException<Stream>(ex); }
+    }
     public async Task<bool> RenameAsync(string from, string to, CancellationToken ct)
     {
         bool ok = await _inner.RenameAsync(from, to, ct);
@@ -601,7 +640,8 @@ internal sealed class TestTarget(string root, string? fs = "NTFS") : IMoveTarget
     private sealed class Writer(TestTarget t, string path, long offset, TargetWriter inner) : TargetWriter
     {
         private long _pos = offset;
-        private readonly bool _meta = path.Contains(".ark-index", StringComparison.Ordinal) || path.Contains(".ark-destination", StringComparison.Ordinal);
+        private readonly bool _meta = path.Contains(".ark-index", StringComparison.Ordinal) || path.Contains(".ark-destination", StringComparison.Ordinal)
+                                      || path.Contains(MoveCore.Status, StringComparison.Ordinal) || path.EndsWith("/" + MoveCore.Readme, StringComparison.Ordinal);
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
         {

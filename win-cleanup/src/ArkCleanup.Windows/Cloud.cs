@@ -178,7 +178,7 @@ public sealed class WindowsBackupSchedule(EditionInfo edition, string? exe) : IB
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
-    public bool Supported => exe is not null && edition.Kind is EditionKind.Installer or EditionKind.Portable;
+    public bool Supported => exe is not null && BackupScheduler.KeepsTask(edition.Kind);
 
     public static string UserSid()
     {

@@ -7,9 +7,12 @@ using ArkCleanup.Settings;
 
 namespace ArkCleanup.Json;
 
-/// <summary>Source-generated JSON (no reflection: trimming-safe, fast start).</summary>
+/// <summary>
+/// Source-generated JSON (no reflection: trimming-safe, fast start). A value of a key the app does not know is written
+/// back exactly as it was read (<see cref="RawJsonElementConverter"/>), so one odd value never stops a file from being saved.
+/// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    UseStringEnumConverter = true)]
+    UseStringEnumConverter = true, Converters = new[] { typeof(RawJsonElementConverter) })]
 [JsonSerializable(typeof(AuditRecord))]
 [JsonSerializable(typeof(UserSettings))]
 [JsonSerializable(typeof(ReportDocument))]

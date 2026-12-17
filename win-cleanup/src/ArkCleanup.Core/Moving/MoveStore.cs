@@ -7,7 +7,8 @@ namespace ArkCleanup.Moving;
 /// <summary>
 /// What "Move to a drive" keeps on this PC, in the app's data folder (%LOCALAPPDATA%\ARK Cleanup\): drives.json
 /// (remembered drives, no passwords), moves\&lt;id&gt;.json (journals), moved.json (the Moved list), backup.json (Back up
-/// by itself: its settings and last result) and release.json (files waiting for a cloud's sync app to free their space).
+/// by itself: its settings and last result), family.json (everyone who backs up to the drive, as the last run found them)
+/// and release.json (files waiting for a cloud's sync app to free their space).
 /// Every write goes to a temporary file of its own first and replaces the old one, so a crash never leaves half a file.
 /// Two lock files, move.lock and backup.lock, keep the app and its background backup (another process) apart, and a
 /// third, state.lock, is held for the moment a list is read, changed and written again, so that two processes never
@@ -96,6 +97,40 @@ public sealed class MoveStore(string? dataDir)
             else Write(PathOf("backup.json"), next, ArkCleanupJson.Default.BackupSettings);
         });
         return next;
+    }
+
+    private string? _familyMemory;
+
+    /// <summary>The most family.json may hold: 51 status files of 64 KiB each, and room to spare. A longer one is not read.</summary>
+    private const long FamilyMaxBytes = 8L * 1024 * 1024;
+
+    /// <summary>
+    /// family.json as text: who backs up to the drive, as the last run that reached it found them (SPEC.md "Everyone on
+    /// the drive"). Null when there is none, or it cannot be read. What it holds came from files on a drive: it is only
+    /// ever shown (<see cref="BackupFamily"/>), never acted on.
+    /// </summary>
+    public string? FamilyNote()
+    {
+        string? file = PathOf("family.json");
+        if (file is null) return _familyMemory;
+        try
+        {
+            var info = new FileInfo(file);
+            if (!info.Exists || info.Length > FamilyMaxBytes) return null;
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(fs, System.Text.Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public void SaveFamilyNote(string json)
+    {
+        lock (_gate)
+        {
+            if (dataDir is null) _familyMemory = json;
+            else WriteText(PathOf("family.json"), json);
+        }
     }
 
     private string? _taskMemory;
@@ -303,12 +338,14 @@ public sealed class MoveStore(string? dataDir)
     }
 
     /// <summary>Writes a temporary file of its own (two writers never share one) and moves it over the list, trying again for a moment while a reader has the list open.</summary>
-    private static void Write<T>(string? file, T value, JsonTypeInfo<T> info)
+    private static void Write<T>(string? file, T value, JsonTypeInfo<T> info) => WriteText(file, JsonSerializer.Serialize(value, info));
+
+    private static void WriteText(string? file, string text)
     {
         if (file is null) return;
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         string tmp = file + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(value, info));
+        File.WriteAllText(tmp, text);
         for (int attempt = 0; ; attempt++)
         {
             try

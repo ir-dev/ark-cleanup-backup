@@ -88,6 +88,8 @@ class Ask(
     val allFiles: () -> Unit,
     val pickFolder: () -> Unit,
     val pickFiles: () -> Unit,
+    /** Back up by itself, Add a folder…: Android's folder picker; the folder goes to the backup screen (BackupUi.picked). */
+    val pickBackupFolder: () -> Unit,
     /** Asks for runtime permissions; the answer says which were granted. */
     val permissions: (Array<String>, (Map<String, Boolean>) -> Unit) -> Unit,
     /** Opens another screen (Settings, another app) and calls back when the person returns. */
@@ -149,6 +151,8 @@ fun App(state: AppState) {
     }
     val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? -> if (uri != null) state.addFolder(uri) }
     val filesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> state.addPicked(uris) }
+    // Straight to the backup screen's model, not through a callback, so a turn of the phone meanwhile loses nothing.
+    val backupTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? -> state.backupUi.picked(uri) }
 
     val ask = remember {
         Ask(
@@ -167,6 +171,10 @@ fun App(state: AppState) {
             },
             pickFolder = { try { treeLauncher.launch(state.storage.pickerStart()) } catch (e: ActivityNotFoundException) { state.say("This phone has no folder picker.") } },
             pickFiles = { try { filesLauncher.launch(arrayOf("*/*")) } catch (e: ActivityNotFoundException) { state.say("This phone has no file picker.") } },
+            pickBackupFolder = {
+                try { state.backupUi.choosing = true; backupTreeLauncher.launch(state.storage.pickerStart()) }
+                catch (e: ActivityNotFoundException) { state.backupUi.choosing = false; state.say("This phone has no folder picker.") }
+            },
             permissions = { perms, then -> onPermissions = then; permissionLauncher.launch(perms) },
             open = { intent, then ->
                 try { onReturn = then; intentLauncher.launch(intent) }
@@ -239,6 +247,7 @@ fun App(state: AppState) {
                             Screen.Hidden -> HiddenScreen(state)
                             Screen.Excluded -> ExcludedScreen(state)
                             Screen.Moved -> MovedScreen(state)
+                            Screen.Backup -> BackupScreen(state)
                         }
                     }
                 }

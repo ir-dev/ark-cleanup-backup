@@ -668,8 +668,9 @@ public sealed class MoveEngine(MoveOptions o)
         _index ??= await DriveFiles.ReadIndexAsync(t, job.Device, ct).ConfigureAwait(false);
         var old = _index.Files.FirstOrDefault(e => e.Remote == below);
         _index.Files.RemoveAll(e => e.Remote == below);
-        // No "kept": the original is gone. Keys of the entry this replaces that this version does not know stay.
-        _index.Files.Add(new DriveIndexEntry { Remote = below, Source = f.Source, Size = f.Size, Mtime = f.Mtime, Sha256 = f.Sha256 ?? "", Moved = now, Extra = old?.Extra });
+        // No "kept": the original is gone. Keys of the entry this replaces that this version does not know stay; what a
+        // check noted about the old copy ("checked", "damaged") does not: this is a new copy, checked just now.
+        _index.Files.Add(new DriveIndexEntry { Remote = below, Source = f.Source, Size = f.Size, Mtime = f.Mtime, Sha256 = f.Sha256 ?? "", Moved = now, Extra = BackupCheck.FreshExtra(old?.Extra) });
         await DriveFiles.WriteIndexAsync(t, _index with { Device = job.Device }, ct).ConfigureAwait(false);
         _keptPending = 0;
         _lastIndexWrite = o.Time.GetTimestamp();
@@ -711,7 +712,7 @@ public sealed class MoveEngine(MoveOptions o)
         _index.Files.Add(new DriveIndexEntry
         {
             Remote = below, Source = f.Source, Size = f.Size, Mtime = f.Mtime, Sha256 = f.Sha256 ?? "", Moved = DriveFiles.Iso(o.Time.GetUtcNow()),
-            Kept = true, Extra = old?.Extra,
+            Kept = true, Extra = BackupCheck.FreshExtra(old?.Extra),
         });
         _keptPending++;
         if (_keptPending >= 20 || o.Time.GetElapsedTime(_lastIndexWrite).TotalSeconds >= 60) await FlushIndexAsync(ct).ConfigureAwait(false);
@@ -990,11 +991,18 @@ public sealed class MoveEngine(MoveOptions o)
         catch (IOException) { throw new MoveSkippedException(MoveWords.ReasonInUse); }
     }
 
+    /// <summary>
+    /// Reads the original. Only a refusal says the app is not allowed to read it (<see cref="MoveWords.ReasonUnreadable"/>,
+    /// a file that cannot be backed up: <see cref="MoveCore.CannotWhy"/>). Another app holding a part of the file is
+    /// "in use"; any other error fails the file as the Mac's mover does (<see cref="MoveWords.ReasonMismatch"/>), and the
+    /// next run tries it again.
+    /// </summary>
     private static async Task<int> ReadLocalAsync(Stream s, byte[] buf, int want, CancellationToken ct)
     {
         try { return await ReadFullAsync(s, buf, want, ct).ConfigureAwait(false); }
-        catch (IOException) { throw new MoveSkippedException(MoveWords.ReasonUnreadable); }
         catch (UnauthorizedAccessException) { throw new MoveSkippedException(MoveWords.ReasonUnreadable); }
+        catch (IOException ex) when (ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021)) { throw new MoveSkippedException(MoveWords.ReasonInUse); }     // sharing or lock violation
+        catch (IOException) { throw new MoveSkippedException(MoveWords.ReasonMismatch); }
     }
 
     private async Task<int> ReadRemoteAsync(Stream s, byte[] buf, int want, CancellationToken ct)

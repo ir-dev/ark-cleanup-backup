@@ -3,6 +3,7 @@
  *   hero       a ring, one sentence, the next step
  *   places     where ARK Cleanup looks
  *   cards      Safe to clean / Easy to get back / Worth a look
+ *   backup     Back up by itself: its answer and button (ui/BackupScreen.kt, BackupCard)
  *   copies     Duplicate files and Similar photos, each a screen of its own
  *   more ways  clean-ups only Android or another app can do, each one tap away
  */
@@ -75,6 +76,7 @@ fun CleanScreen(state: AppState) {
             if (state.stale) item("stale") { Note("Files were changed since this check. Check again to bring the lists up to date.", "warn") { LinkButton("Check again", { state.startScan() }) } }
             item("places") { Places(state) }
             for (tier in 1..3) item("tier$tier") { TierCardView(state, tier) }
+            item("backup") { BackupCard(state) }
             item("copies") { CopiesAndLookAlikes(state) }
             item("more") { MoreWays(state) }
             item("how") { HowItDecides() }

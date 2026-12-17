@@ -32,10 +32,13 @@ internal sealed class Screen : IDisposable
     public MainViewModel Vm { get; }
 
     /// <param name="drives">Given the sample's folder: drives in place of the sample's own (the FTP server of the choose-a-folder test).</param>
-    public Screen(int width = 1280, int height = 860, bool dark = false, ArkCleanupPolicy? policy = null, bool canElevate = true, Func<string, ArkCleanup.Moving.DriveService>? drives = null)
+    /// <param name="edition">Another edition's behaviour on the sample PC (the Store edition backs up while the app is open).</param>
+    /// <param name="schedule">A pretend Task Scheduler (never the real one).</param>
+    public Screen(int width = 1280, int height = 860, bool dark = false, ArkCleanupPolicy? policy = null, bool canElevate = true, Func<string, ArkCleanup.Moving.DriveService>? drives = null,
+        ArkCleanup.Platform.EditionKind edition = ArkCleanup.Platform.EditionKind.Sample, ArkCleanup.Moving.IBackupSchedule? schedule = null)
     {
         _base = Path.Combine(Path.GetTempPath(), "ark-cleanup-ui-tests", Guid.NewGuid().ToString("N")[..8]);
-        var services = AppServices.Sample(_base, policy, canElevate, drives: drives?.Invoke(_base));
+        var services = AppServices.Sample(_base, policy, canElevate, drives: drives?.Invoke(_base), edition: edition, schedule: schedule);
         var app = (App)Application.Current!;
         Vm = app.CreateViewModel(services);
         app.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -74,6 +77,8 @@ internal sealed class Screen : IDisposable
 
     public void Dispose()
     {
+        // A backup job still working (a test that did not wait for it) stops before its folders go.
+        try { Vm.Backup.ShutdownAsync().Wait(TimeSpan.FromSeconds(30)); } catch (Exception) { }
         Window.Close();
         try { Directory.Delete(_base, true); } catch (Exception) { }
     }

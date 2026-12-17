@@ -41,6 +41,9 @@ import androidx.work.WorkerParameters
 import co.immanuel.arkcleanup.ArkCleanupApp
 import co.immanuel.arkcleanup.R
 import co.immanuel.arkcleanup.core.Backup
+import co.immanuel.arkcleanup.core.BackupHands
+import co.immanuel.arkcleanup.core.MoveError
+import co.immanuel.arkcleanup.core.RoomResult
 import co.immanuel.arkcleanup.core.Dest
 import co.immanuel.arkcleanup.core.Turn
 import co.immanuel.arkcleanup.core.DriveRec
@@ -55,7 +58,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
-class MoveRunner(private val app: ArkCleanupApp) {
+class MoveRunner(private val app: ArkCleanupApp) : BackupHands {
     val discovery = Discovery(app)
     val secrets = DriveSecrets(app)
     /** Passwords typed this time and not remembered, by drive. Gone when the app's process ends. */
@@ -75,11 +78,12 @@ class MoveRunner(private val app: ArkCleanupApp) {
     val clouds: Clouds by lazy { Clouds(secrets) { !discovery.metered() || backup.store.load().onMetered } }
 
     /** Back up by itself, Make room by itself (core/Backup.kt); its schedule is data/BackupWork.kt. */
-    val backup: Backup by lazy {
+    override val backup: Backup by lazy {
         Backup(app.filesDir, PhoneSources(app), ::backupDest, mover.drives, mover.moved, discovery::deviceName,
             relative = { src -> discovery.relative(src, src, app.storage) }, conditions = discovery::conditions, battery = discovery::battery, hot = discovery::hot,
             moveBusy = ::moveBusy, space = { app.storage.phoneSpace().let { it.free to it.total } }, onRemoved = { app.storage.rescan(listOf(it)) },
-            tops = { app.storage.volumes().sortedByDescending { it.primary }.map { it.dir.path } }, defaultFolders = ::backupFolders)
+            tops = { app.storage.volumes().sortedByDescending { it.primary }.map { it.dir.path } }, defaultFolders = ::backupFolders,
+            hour24 = { android.text.format.DateFormat.is24HourFormat(app) })
     }
 
     /** DCIM, Pictures and Movies on the phone's own storage (SPEC.md "What"). */
@@ -129,10 +133,74 @@ class MoveRunner(private val app: ArkCleanupApp) {
         }
     }
 
-    /** The person changed the backup's settings: set the schedule to match, and start at once when it was just turned on. */
-    fun backupChanged(change: (co.immanuel.arkcleanup.core.BackupSettings) -> Unit) {
+    /**
+     * The person changed the backup's settings: set the schedule to match, and start at once when it was just turned on.
+     * Turned off: everything stops at once, a Back up now under way included (SPEC.md "Turning it off").
+     */
+    override fun backupChanged(change: (co.immanuel.arkcleanup.core.BackupSettings) -> Unit) {
+        val wasOn = backup.store.load().on
         val first = backup.configure(change)
-        BackupWork.sync(app, changed = true, first = first)
+        if (wasOn && !backup.store.load().on) BackupWork.off(app) else BackupWork.sync(app, changed = true, first = first)
+    }
+
+    /** Back up now, from the screen: a turn the person asked for, at once (data/BackupWork.kt). */
+    override fun backUpNow() = BackupWork.now(app)
+
+    /** A turn by itself as soon as its conditions hold: a folder was just added to the backup. */
+    override fun backUpSoon() = BackupWork.turn(app, "more")
+
+    override fun phoneTopPath(): String? = phoneTop()?.path
+
+    /** A folder as the backup screen names it: its place below the storage, as a move would have it ("DCIM/Camera"). */
+    override fun shownFolder(path: String): String = discovery.relative(path, path, app.storage)
+
+    override fun deviceName(): String = discovery.deviceName()
+
+    /**
+     * Check my backup, from the screen (core/Backup.startCheck): in the background of the app, tied to the Wi-Fi for a
+     * drive at home as a backup turn is. backup.status() shows how far it is and what it found. False: ARK Cleanup is
+     * busy with a move, the backup or another check, and nothing was started.
+     */
+    override fun backupCheck(): Boolean {
+        val home = mover.drives.get(backup.store.load().driveId)?.home == true
+        if (home) discovery.holdProcessOnWifi(true)
+        val started = backup.startCheck { if (home && !mover.isRunning) discovery.holdProcessOnWifi(false) }
+        if (!started && home && !mover.isRunning && !backup.isRunning) discovery.holdProcessOnWifi(false)
+        return started
+    }
+
+    /**
+     * A drive chosen for the backup or for Bring everything back (ui/MoveSheet.kt): the check alone (Mover.checkDrive:
+     * the marker, this phone's folder, the Read me), tied to the Wi-Fi for a drive at home as a move's check is. It
+     * answers the drive as it is now remembered, and its free room (-1: not known). Long: never on the main thread.
+     */
+    fun checkDrive(rec: DriveRec, expect: String? = null): Pair<DriveRec, Long> {
+        if (rec.home && discovery.wifi() == null) throw MoveError("connect to your home Wi-Fi first")
+        if (rec.home) discovery.holdProcessOnWifi(true)
+        try { return mover.checkDrive(rec, discovery.deviceName(), expect) }
+        finally { if (rec.home && !mover.isRunning && !backup.isRunning) discovery.holdProcessOnWifi(false) }
+    }
+
+    /**
+     * Work on a drive that the person started from the backup screen (Make room now, Bring everything back): connected,
+     * and tied to the Wi-Fi for a drive at home, as a move is. Long: never on the main thread.
+     */
+    fun <T> onDrive(rec: DriveRec, block: (Dest) -> T): T {
+        if (rec.home && discovery.wifi() == null) throw MoveError("connect to your home Wi-Fi first")
+        if (rec.home) discovery.holdProcessOnWifi(true)
+        try {
+            val d = dest(rec)
+            try { d.connect(); return block(d) } finally { try { d.close() } catch (e: Exception) { } }
+        } finally { if (rec.home && !mover.isRunning && !backup.isRunning) discovery.holdProcessOnWifi(false) }
+    }
+
+    override fun makeRoomNow(): RoomResult = backupRoomNow()
+
+    /** Make room now, from the screen (core/Backup.makeRoomNow): backup.status() says how far it is. Long: never on the main thread. */
+    fun backupRoomNow(): RoomResult {
+        val home = mover.drives.get(backup.store.load().driveId)?.home == true
+        if (home) discovery.holdProcessOnWifi(true)
+        try { return backup.makeRoomNow() } finally { if (home && !mover.isRunning && !backup.isRunning) discovery.holdProcessOnWifi(false) }
     }
 
     // -- drives and passwords

@@ -13,21 +13,22 @@ It must match `<DisplayName>` in `packaging/msix/AppxManifest.xml` character for
 same app too (Product management › Manage app names), so nobody else can list under the short name. If the main name is
 taken, try `ARK Cleanup and Backup`.
 
-**Before submitting under this name** the build must have a Back up by itself screen, and this listing must describe it
-(a section and a feature line, saying that the Store edition backs up while the app is open). Store policy 10.1 wants
-the name to match what the app does, and today only the engine exists (`../README.md` › Move to a drive). A
+**This name needs the backup.** Store policy 10.1 wants the name to match what the app does, so a build submitted under
+it must have the Back up by itself screen (`../README.md` › Back up by itself), and this listing must describe it: the
+BACK UP BY ITSELF section of the description and its feature line, both saying that this edition backs up while the
+app is open (the Store edition keeps no scheduled task). Both are below; keep them in step with the screen. A
 reservation lapses if nothing is submitted within three months.
 
 ## Short description
 
 ```text
-Find what fills your PC, see in plain words why each item can go, and remove only what you pick, or move it to your own drive. No internet needed.
+Find what fills your PC, see in plain words why each item can go, and remove only what you pick, or move it to your own drive. Back up your photos and videos to that drive by itself, every copy checked. No internet needed.
 ```
 
 ## Description
 
 ```text
-ARK Cleanup finds what is filling up your PC, says in plain words why each item is safe to remove (or not), and removes only what you pick. Nothing is guessed and nothing goes to the internet: ARK Cleanup has no account, shows no ads and sends no usage data. Files leave your PC only when you move them to a drive of your own.
+ARK Cleanup finds what is filling up your PC, says in plain words why each item is safe to remove (or not), and removes only what you pick. Nothing is guessed and nothing goes to the internet: ARK Cleanup has no account, shows no ads and sends no usage data. Files leave your PC only when you move them, or back them up, to a drive of your own.
 
 THREE CARDS, NOT A HUNDRED SETTINGS
 • Safe to clean: temporary files and caches your apps and browsers rebuild on their own, graphics caches, crash reports, old update leftovers, the Recycle Bin. One button cleans the whole card.
@@ -45,7 +46,13 @@ SAFE BY DESIGN
 • Every removal is written to a log on your PC.
 
 MOVE TO YOUR OWN DRIVE
-Keep big files without keeping them on your PC: move them to a USB disk, or to a disk plugged into your router or a NAS at home. Each file is copied, checked, and only then removed from your PC. A move waits if the drive drops out and carries on by itself, and Bring back copies any file home again. ARK Cleanup only ever connects to a drive plugged into your PC or on your home network.
+Keep big files without keeping them on your PC: move them to a USB disk, a disk plugged into your router or a NAS at home, a cloud folder such as OneDrive or Dropbox, or an FTP server whose address you type. Each file is copied, checked, and only then removed from your PC. A move waits if the drive drops out and carries on by itself, and Bring back copies any file home again. ARK Cleanup never looks beyond your home network by itself: it reaches a server elsewhere only at an address you type.
+
+BACK UP BY ITSELF
+Choose a drive once, and ARK Cleanup keeps your photos and videos copied there by itself (or everything in the folders you tick, and any folder you add). Every copy is read back and checked before it counts as safe, and the screen opens with one plain answer: "Everything is safe", or what needs you, with the one button that fixes it. Check my backup reads copies back again whenever you like and says what it found.
+One drive serves the whole family: each phone and computer that runs ARK Cleanup gets its own folder on it, and the screen shows when each of them was last backed up.
+Make room by itself, if you turn it on, removes from your PC only what is already safe on the drive, after reading its copy again. Bring everything back puts the files back where they were, on this PC or a new one.
+This edition backs up while ARK Cleanup is open: keep it open, or click Back up now.
 
 WINDOWS ITSELF
 ARK Cleanup shows what Windows keeps after updates and upgrades (update files, the previous version of Windows, error reports, the update sharing cache) and opens the matching page in Windows Settings, which removes them the way Windows does.
@@ -71,6 +78,7 @@ Windows Update leftovers, previous Windows and error reports via Windows Setting
 Apps and games not used in months, with their own uninstallers
 Startup apps switched off the Task Manager way
 Move big files to your own USB disk, router drive or NAS, checked before removal
+Back up by itself: one drive for the family, every copy checked, one plain answer, Check my backup (backs up while the app is open)
 No internet, no account, no ads, no data collection
 A built-in sample PC to try it safely
 Every removal logged on your PC

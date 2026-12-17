@@ -3,6 +3,7 @@ folders and servers beyond home. Everything runs against folders in a temp direc
 drive (move-spec/test-drive) and skips itself without it."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import plistlib
@@ -20,7 +21,7 @@ from ark_cleanup import mover as Mmod  # noqa: E402
 from ark_cleanup import movecore as M  # noqa: E402
 from ark_cleanup.backup import Backup  # noqa: E402
 from ark_cleanup.dest import (AskCert, AskPlain, CertChanged, CloudDest, DriveGone, FolderDest, FtpDest,  # noqa: E402
-                              NotHome)
+                              NotHome, Refused, SignIn)
 from ark_cleanup.mover import Mover, Releases, WorkLock, check_drive, remembered  # noqa: E402
 
 from tests.test_move import MB, RIG, Base, rig_up, sha  # noqa: E402
@@ -948,3 +949,850 @@ class Beyond(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------------------------- the third round
+# move-spec/SPEC.md "A backup a family can live with": one plain answer, everyone on the drive, a drive that explains
+# itself, Check my backup, and the room that is left.
+
+class Family(BackupBase):
+    def backed_up(self, names):
+        files = [self.make_file("Pictures/" + n, MB, i) for i, n in enumerate(names)]
+        b = self.backup()
+        self.assertEqual(b.run()["copied"], len(names))
+        return b, files
+
+    def status_file(self, device: str = "Test Mac") -> Path:
+        return self.drive / M.ROOT / M.device_folder(device) / M.STATUS
+
+    def spoil(self, rel: str) -> bytes:
+        """One byte goes bad on the drive: the same length, other content."""
+        copy = self.remote(rel)
+        data = bytearray(copy.read_bytes())
+        data[len(data) // 2] ^= 0xFF
+        copy.write_bytes(bytes(data))
+        return bytes(data)
+
+    # -- the drive explains itself
+    def test_the_drive_explains_itself(self):
+        readme = self.drive / M.ROOT / M.README
+        self.assertEqual(readme.read_bytes(), M.readme_text().encode("ascii"), "written when the drive is first checked")
+        b, _files = self.backed_up(["a.jpg"])
+        before = readme.stat().st_mtime_ns
+        self.skew += M.AUTO_EVERY
+        b.run()
+        self.assertEqual(readme.stat().st_mtime_ns, before, "it is not written again while it says the same")
+
+        noted = M.readme_text().encode("ascii") + b"Granny: the blue drive is the backup, the red one is the spare.\r\n"
+        readme.write_bytes(noted)
+        self.skew += M.AUTO_EVERY
+        b.run()
+        self.assertEqual(readme.read_bytes(), noted, "notes the family added to it are kept")
+
+        older = (M.README_FIRST + "\r\nAn older text of the app's own.\r\n").encode("ascii")
+        readme.write_bytes(older)
+        self.skew += M.AUTO_EVERY
+        b.run()
+        self.assertEqual(readme.read_bytes(), older, "a text no version of the app wrote is left alone")
+        self.skew += M.AUTO_EVERY
+        with mock.patch.object(M, "README_OLD", (hashlib.sha256(older).hexdigest(),)):
+            b.run()
+        self.assertEqual(readme.read_bytes(), M.readme_text().encode("ascii"), "exactly a text an earlier version wrote: renewed")
+
+        readme.write_text("Granny's notes about this disk.\n")
+        self.skew += M.AUTO_EVERY
+        b.run()
+        self.assertEqual(readme.read_text(), "Granny's notes about this disk.\n", "someone's own file is left alone")
+
+        readme.unlink()
+        self.skew += M.AUTO_EVERY
+        b.run()
+        self.assertTrue(readme.is_file(), "a drive without one gets it back at the next run")
+
+    def test_a_link_where_the_read_me_goes_is_never_written_through(self):
+        target = self.home / "victim.txt"
+        target.write_text("mine")
+        readme = self.drive / M.ROOT / M.README
+        readme.unlink()
+        os.symlink(target, readme)
+        b, _files = self.backed_up(["a.jpg"])
+        self.assertEqual(target.read_text(), "mine")
+        self.assertEqual(b.run(force=True)["failed"], 0, "and the run does not mind")
+
+    # -- this device's status, and everyone on the drive
+    def test_a_run_leaves_this_devices_status_and_reads_the_others(self):
+        b, _files = self.backed_up(["a.jpg", "b.jpg"])
+        mine = json.loads(self.status_file().read_text())
+        self.assertEqual((mine["app"], mine["v"], mine["device"], mine["system"]), ("ARK Cleanup", 1, "Test Mac", "macOS"))
+        self.assertEqual((mine["files"], mine["bytes"], mine["recent"]), (2, 2 * MB, 2 * MB))
+        self.assertEqual(M.iso_seconds(mine["lastOk"]), b.settings()["lastOk"])
+        self.assertTrue(M.iso_seconds(mine["written"]) > 0)
+
+        now = int(time.time() + self.skew)
+        root = self.drive / M.ROOT
+        for folder, status in (
+                ("Pixel 8", {"app": "ARK Cleanup", "v": 1, "device": "Pixel 8", "system": "Android", "files": 4212,
+                             "bytes": 38 * 10 ** 9, "recent": 3 * 10 ** 9, "lastOk": Bmod.iso_of(now - 3600)}),
+                ("Home PC", {"app": "ARK Cleanup", "v": 1, "device": "HOME-PC", "system": "Windows", "files": 880,
+                             "bytes": 9 * 10 ** 9, "recent": 0, "lastOk": Bmod.iso_of(now - 23 * DAY)}),
+                ("Old phone", None), ("Liar", "[" * 5000), ("Huge", " " * (M.STATUS_MAX_BYTES + 1)),
+                ("Script", {"device": "<img src=x onerror=alert(1)>", "files": "many", "lastOk": "soon"})):
+            (root / folder).mkdir()
+            if status is not None:
+                (root / folder / M.STATUS).write_text(status if isinstance(status, str) else json.dumps(status))
+        (root / ".hidden").mkdir()
+        self.skew += M.AUTO_EVERY
+        b.run()
+        st = b.status()
+        rows = {r["folder"]: r for r in st["family"]}
+        self.assertEqual(st["family"][0]["folder"], "Test Mac", "this Mac's own row comes first")
+        self.assertEqual(sorted(rows), ["Home PC", "Huge", "Liar", "Old phone", "Pixel 8", "Script", "Test Mac"])
+        self.assertTrue(rows["Test Mac"]["own"] and rows["Test Mac"]["line"].startswith("Test Mac (this Mac) · 2 files · "))
+        self.assertIn(" · safe as of today at ", rows["Test Mac"]["line"])
+        self.assertEqual((rows["Pixel 8"]["files"], rows["Pixel 8"]["late"], rows["Pixel 8"]["system"]), (4212, False, "Android"))
+        self.assertTrue(rows["Home PC"]["late"])
+        self.assertTrue(rows["Home PC"]["line"].endswith(" · not backed up for 23 days"), rows["Home PC"]["line"])
+        for name in ("Old phone", "Liar", "Huge"):
+            self.assertEqual((rows[name]["device"], rows[name]["files"], rows[name]["lastOk"]), (name, -1, 0), name)
+            self.assertEqual(rows[name]["line"], name + " · no backup date yet")
+        self.assertEqual(rows["Script"]["device"], "<img src=x onerror=alert(1)>", "kept as text; the screen must show it as text")
+        self.assertEqual((rows["Script"]["files"], rows["Script"]["lastOk"]), (-1, 0))
+        self.assertEqual(st["familyAt"], b.settings()["lastOk"])
+        self.assertFalse(list(self.drive.rglob("*" + M.PART_SUFFIX)))
+
+    def test_everyone_on_the_drive_belongs_to_that_drive_only(self):
+        b, _files = self.backed_up(["a.jpg"])
+        self.assertEqual(len(b.status()["family"]), 1)
+        second = Path(self.tmp.name) / "second"
+        second.mkdir()
+        rec2 = self.check(second)
+        b.configure({"driveId": rec2["id"]})
+        st = b.status()
+        self.assertEqual((st["family"], st["familyAt"], st["runway"]["text"]), ([], 0, ""), "nothing is known of the new drive yet")
+        self.assertGreater(st["since"], 0)
+
+    def test_an_idle_run_leaves_the_drive_untouched_and_a_day_later_says_it_is_still_safe(self):
+        b, _files = self.backed_up(["a.jpg"])
+        first = json.loads(self.status_file().read_text())
+        before = {p: p.stat().st_mtime_ns for p in self.drive.rglob("*") if p.is_file()}
+        self.skew += M.AUTO_EVERY
+        self.assertEqual(b.run()["copied"], 0)
+        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.drive.rglob("*") if p.is_file()})
+        self.skew += DAY
+        self.assertEqual(b.run()["copied"], 0)
+        later = json.loads(self.status_file().read_text())
+        self.assertGreaterEqual(M.iso_seconds(later["lastOk"]) - M.iso_seconds(first["lastOk"]), DAY)
+        self.assertEqual((later["files"], later["bytes"]), (first["files"], first["bytes"]))
+
+    def test_room_on_the_drive(self):
+        b, _files = self.backed_up(["a.jpg"])
+        st = b.status()
+        self.assertGreaterEqual(st["runway"]["days"], 0, "a folder says how much room it has, and a file was just made")
+        self.assertTrue(st["runway"]["text"].startswith("Test drive "), st["runway"])
+        note = Bmod.read_json(b.dir / "family.json", {})
+        note["free"] = MB // 4                                          # a quarter of what the last 90 days added
+        Bmod.write_json(b.dir / "family.json", note)
+        self.assertEqual(b.status()["runway"], M.runway(MB // 4, MB, "Test drive"))
+        self.assertEqual(b.status()["runway"]["text"], "Test drive is filling up: room for about 3 more weeks of new files.")
+        self.assertTrue(b.status()["runway"]["tight"])
+        note["free"] = -1                                               # a drive that does not say (FTP, a cloud folder)
+        Bmod.write_json(b.dir / "family.json", note)
+        self.assertEqual(b.status()["runway"]["text"], "")
+
+    def test_a_bigger_drive_carries_on_where_the_old_one_stopped(self):
+        import shutil
+        b, _files = self.backed_up(["a.jpg", "b.jpg"])
+        bigger = Path(self.tmp.name) / "bigger"
+        bigger.mkdir()
+        shutil.copytree(self.drive / M.ROOT, bigger / M.ROOT)          # what the Read me tells people to do
+        rec2 = self.check(bigger)
+        self.assertEqual(rec2["id"], self.rec["id"], "the marker came along, so it is the same drive to the app")
+        self.assertEqual(rec2["path"], str(bigger))
+        self.make_file("Pictures/new.jpg", MB, 9)
+        self.skew += M.AUTO_EVERY
+        out = b.run()
+        self.assertEqual((out["copied"], out["failed"]), (1, 0), "only what is new is copied")
+        self.assertTrue((bigger / M.ROOT / "Test Mac" / "Pictures" / "new.jpg").is_file())
+        self.assertFalse((self.drive / M.ROOT / "Test Mac" / "Pictures" / "new.jpg").exists())
+
+    # -- is everything safe?
+    def test_the_one_plain_answer(self):
+        self.make_file("Pictures/a.jpg", MB, 1)
+        b = Backup(self.home, device="Test Mac", power=lambda: dict(self.power),
+                   clock=lambda: time.time() + self.skew, agent=False)
+        st = b.status()
+        self.assertEqual((st["health"], st["headline"], st["button"]), ("off", "Not backed up yet", "Set up backup"))
+
+        b.configure({"driveId": self.rec["id"], "on": True})
+        st = b.status()
+        self.assertEqual((st["health"], st["headline"]), ("first", "The first backup is not finished yet"))
+        self.assertEqual(b.run()["copied"], 1)
+        st = b.status()
+        self.assertEqual((st["health"], st["headline"]), ("safe", "Everything is safe"))
+        self.assertTrue(st["sentence"].startswith("1 file is on Test drive. Last backed up today at "), st["sentence"])
+
+        self.power = dict(ON_BATTERY)
+        self.make_file("Pictures/b.jpg", MB, 2)
+        self.skew += M.AUTO_EVERY
+        b.run()
+        st = b.status()
+        self.assertEqual((st["health"], st["sentence"].split(".")[0]), ("waiting", "Waiting for the charger"))
+        self.assertTrue(st["headline"].startswith("Safe as of today at "), st["headline"])
+
+        self.skew += 8 * DAY                                            # a week on battery, away from home
+        b.run()
+        st = b.status()
+        self.assertEqual((st["health"], st["days"], st["button"]), ("late", 8, "Back up now"))
+        self.assertEqual(st["headline"], "Not backed up for 8 days")
+        self.assertEqual(st["sentence"], "Waiting for the charger. Anything new since then is only on this Mac.")
+
+        self.power = dict(ON_POWER)
+        self.assertEqual(b.run()["copied"], 1)
+        self.assertEqual(b.status()["health"], "safe")
+
+    def test_a_drive_that_stays_away_is_said_plainly(self):
+        import shutil
+        b, _files = self.backed_up(["a.jpg"])
+        shutil.rmtree(self.drive)
+        self.skew += 9 * DAY
+        self.assertEqual(b.run()["wait"], "wait_drive")
+        st = b.status()
+        self.assertEqual((st["health"], st["headline"]), ("late", "Not backed up for 9 days"))
+        self.assertEqual(st["sentence"], "Waiting for Test drive. Check that it is plugged in and switched on. "
+                                         "Anything new since then is only on this Mac.")
+
+    def test_photos_only_with_a_folder_of_papers_is_pointed_out(self):
+        (self.home / "Documents").mkdir()
+        b = self.backup()
+        self.assertFalse(b.status()["mixed"])
+        b.configure({"folders": [str(self.home / "Pictures"), str(self.home / "Documents")]})
+        self.assertTrue(b.status()["mixed"], "papers in Documents are not being copied: the screen says so")
+        b.configure({"kinds": "all"})
+        self.assertFalse(b.status()["mixed"])
+
+    # -- check my backup
+    def test_check_my_backup_reads_copies_back_and_leaves_fresh_ones_alone(self):
+        b, _files = self.backed_up(["a.jpg", "b.jpg", "c.jpg"])
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["text"]), (0, "Every copy on Test drive was checked in the last 30 days."))
+        self.skew += 31 * DAY
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (3, 0, 0))
+        self.assertEqual(out["text"], "Checked 3 copies on Test drive. All of them are intact.")
+        now = int(time.time() + self.skew)
+        self.assertTrue(all(abs(M.iso_seconds(e["checked"]) - now) < 60 for e in self.index()["files"]))
+        self.assertEqual(b.settings()["checkedAt"] // 60, now // 60)
+        self.assertEqual(b.check_now()["checked"], 0, "found right just now: left alone for 30 days")
+        self.assertEqual(b.status()["health"], "late", "(the clock ran a month on without a backup)")
+
+    def test_a_helping_at_a_time(self):
+        b, _files = self.backed_up(["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
+        self.skew += 31 * DAY
+        self.assertEqual(b.check_now(max_files=3)["checked"], 3)
+        self.assertEqual(b.check_now(max_files=3)["checked"], 1, "the next helping takes what is left")
+        self.skew += 31 * DAY
+        self.assertEqual(b.check_now(max_bytes=MB + 1)["checked"], 2, "the copy that crosses the line is included")
+
+    def test_a_damaged_copy_is_put_aside_and_copied_again(self):
+        b, (a, c) = self.backed_up(["a.jpg", "c.jpg"])
+        bad = self.spoil("Pictures/a.jpg")
+        self.skew += 31 * DAY
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (2, 1, 0))
+        self.assertEqual(out["text"], "Checked 2 copies on Test drive. 1 could not be read back correctly.")
+        folder = self.remote("Pictures/a.jpg").parent
+        self.assertFalse((folder / "a.jpg").exists(), "out of the way of the good copy to come")
+        self.assertEqual((folder / "a (damaged).jpg").read_bytes(), bad, "kept, not deleted")
+        self.assertEqual([e["remote"] for e in self.index()["files"]], ["Pictures/c.jpg"])
+        self.assertTrue(a.is_file() and c.is_file(), "a check never removes an original")
+
+        st = b.status()
+        self.assertEqual((st["health"], st["headline"], st["button"]), ("damaged", "Some copies on Test drive are damaged", "OK"))
+        self.assertEqual(st["sentence"], "1 copy could not be read back correctly. The original is still on this Mac, "
+                                         "so nothing is lost. If it happens again, the drive may be wearing out.")
+        self.assertEqual(b.run(force=True)["copied"], 1)
+        self.assertEqual(sha(folder / "a.jpg"), sha(a), "the good copy has its own name again")
+        self.assertEqual(sorted(e["remote"] for e in self.index()["files"]), ["Pictures/a.jpg", "Pictures/c.jpg"])
+        self.assertEqual(b.status()["health"], "damaged", "it stays said until the person has seen it")
+        b.configure({"ack": True})
+        st = b.settings()
+        self.assertEqual((st["damaged"], st["lost"], st["lostNames"]), (0, 0, []))
+        self.assertEqual(b.status()["health"], "safe")
+
+    def test_a_copy_that_went_missing_is_copied_again(self):
+        b, (a,) = self.backed_up(["a.jpg"])
+        self.remote("Pictures/a.jpg").unlink()
+        self.skew += 31 * DAY
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (1, 1, 0))
+        self.assertEqual(b.run(force=True)["copied"], 1)
+        self.assertEqual(sha(self.remote("Pictures/a.jpg")), sha(a))
+
+    def test_a_damaged_copy_whose_original_is_gone_is_reported_and_left_alone(self):
+        b, (a, c) = self.backed_up(["a.jpg", "c.jpg"])
+        bad = self.spoil("Pictures/a.jpg")
+        a.unlink()                                                      # as after Make room: the drive has the only copy
+        self.skew += 31 * DAY
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"], out["names"]), (2, 0, 1, ["a.jpg"]))
+        self.assertEqual(self.remote("Pictures/a.jpg").read_bytes(), bad, "what is left of it is not touched")
+        entry = next(e for e in self.index()["files"] if e["remote"] == "Pictures/a.jpg")
+        self.assertTrue(M.iso_seconds(entry["damaged"]) > 0)
+        self.assertNotIn("checked", entry)
+        st = b.status()
+        self.assertEqual((st["health"], st["lost"]), ("damaged", 1))
+        self.assertEqual(st["sentence"], "1 file could not be read back correctly, and it is no longer on this Mac: a.jpg. "
+                                         "The drive may be wearing out. Copy your ARK Cleanup folder to a new drive soon.")
+        self.skew += 31 * DAY
+        again = b.check_now()
+        self.assertEqual((again["checked"], again["damaged"], again["lost"]), (1, 0, 0),
+                         "a month on only the sound copy is read again; the damaged one is not counted twice")
+        after = next(e for e in self.index()["files"] if e["remote"] == "Pictures/a.jpg")
+        self.assertEqual(after["damaged"], entry["damaged"])
+        self.assertEqual(b.settings()["lost"], 1)
+        self.assertEqual(self.remote("Pictures/a.jpg").read_bytes(), bad)
+
+    def test_a_damaged_copy_of_an_edited_file_gives_way_to_the_version_on_this_mac(self):
+        b, (a,) = self.backed_up(["a.jpg"])
+        bad = self.spoil("Pictures/a.jpg")
+        self.make_file("Pictures/a.jpg", MB, 77)                       # edited since: the file here is newer than its copy
+        self.skew += 31 * DAY
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (1, 1, 0), "the file is still on this Mac")
+        folder = self.remote("Pictures/a.jpg").parent
+        self.assertEqual((folder / "a (damaged).jpg").read_bytes(), bad, "put aside, not deleted")
+        self.assertEqual(b.run(force=True)["copied"], 1)
+        self.assertEqual(sha(folder / "a.jpg"), sha(a), "the version on this Mac has the copy's name")
+
+    def test_a_drive_that_stops_answering_is_not_called_damaged(self):
+        b, _files = self.backed_up(["a.jpg"])
+        self.skew += 31 * DAY
+
+        class Dropping(FolderDest):
+            def read(self, rel, offset=0, chunk=M.CHUNK):
+                if rel.endswith("a.jpg"):
+                    raise DriveGone()
+                return super().read(rel, offset, chunk)
+
+        with mock.patch.object(Bmod, "make_dest", lambda rec, pw=None: Dropping(rec["path"], rec.get("label", ""))):
+            out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (0, 0, 0))
+        self.assertNotIn("checked", self.index()["files"][0])
+        self.assertEqual(b.status()["damaged"], 0)
+
+    def test_one_bad_read_is_not_enough(self):
+        b, _files = self.backed_up(["a.jpg"])
+        self.skew += 31 * DAY
+        calls = {"n": 0}
+
+        class FlakyOnce(FolderDest):
+            def read(self, rel, offset=0, chunk=M.CHUNK):
+                if rel.endswith("a.jpg"):
+                    calls["n"] += 1
+                    if calls["n"] == 1:
+                        return iter([b"\x00" * MB])                    # the right length, the wrong bytes, once
+                return super().read(rel, offset, chunk)
+
+        with mock.patch.object(Bmod, "make_dest", lambda rec, pw=None: FlakyOnce(rec["path"], rec.get("label", ""))):
+            out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"], calls["n"]), (1, 0, 0, 2))
+        self.assertIn("checked", self.index()["files"][0])
+
+    def test_the_index_cannot_make_the_check_touch_anything_outside_the_device_folder(self):
+        b, (a,) = self.backed_up(["a.jpg"])
+        outside = self.drive / "keep.txt"
+        outside.write_text("not ours")
+        index_path = self.drive / M.ROOT / "Test Mac" / M.INDEX
+        index = json.loads(index_path.read_text())
+        good = index["files"][0]
+        index["files"] += [dict(good, remote="../../keep.txt"), dict(good, remote="/etc/hosts"),
+                           dict(good, remote="Pictures\\a.jpg"), dict(good, remote=""), dict(good, sha256="short"),
+                           dict(good, size="1048576"), "not an entry"]
+        index_path.write_text(json.dumps(index))
+        self.skew += 31 * DAY
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (1, 0, 0), "only the sound entry is looked at")
+        self.assertEqual(outside.read_text(), "not ours")
+        self.assertTrue(a.is_file())
+
+    def test_an_automatic_run_checks_a_little_once_a_day(self):
+        b, _files = self.backed_up(["a.jpg", "b.jpg"])
+        self.assertGreater(b.settings()["checkedAt"], 0, "the first run looked, and found nothing old enough")
+        self.skew += 31 * DAY
+        self.assertEqual(b.run()["copied"], 0)
+        self.assertTrue(all("checked" in e for e in self.index()["files"]), "an automatic run read both back")
+        first = b.settings()["checkedAt"]
+        self.skew += M.AUTO_EVERY
+        b.run()
+        self.assertEqual(b.settings()["checkedAt"], first, "not again within the day")
+
+    def test_back_up_now_does_not_wait_for_a_check(self):
+        b, _files = self.backed_up(["a.jpg"])
+        self.skew += 31 * DAY
+        b.run(force=True)
+        self.assertNotIn("checked", self.index()["files"][0], "Back up now copies and is done; the check has its own button")
+
+    def test_check_my_backup_from_the_screen_works_in_the_background_and_copies_again(self):
+        b, (a,) = self.backed_up(["a.jpg"])
+        self.spoil("Pictures/a.jpg")
+        self.skew += 31 * DAY
+        st = b.start_check()
+        self.assertTrue(st["running"])
+        found = b.wait_check(30)
+        self.assertEqual((found["checked"], found["damaged"], found.get("error")), (1, 1, None), found)
+        self.assertEqual(sha(self.remote("Pictures/a.jpg")), sha(a), "the copy was made again straight away")
+        st = b.status()
+        self.assertFalse(st["running"] or st["checking"]["running"])
+        self.assertEqual(st["checked"]["text"], "Checked 1 copy on Test drive. 1 could not be read back correctly.")
+
+    def test_settings_from_before_this_round_read_as_they_were(self):
+        b = self.backup()
+        old = {k: v for k, v in b.settings().items() if k not in ("since", "checkedAt", "damaged", "lost", "lostNames")}
+        Bmod.write_json(b.path, old)
+        st = b.settings()
+        self.assertEqual((st["since"], st["checkedAt"], st["damaged"], st["lost"], st["lostNames"]), (0, 0, 0, 0, []))
+        Bmod.write_json(b.path, dict(old, since="x", damaged=-3, lost=True, lostNames=["a", 7, "b", "c", "d"]))
+        st = b.settings()
+        self.assertEqual((st["since"], st["damaged"], st["lost"], st["lostNames"]), (0, 0, 0, ["a", "b", "c"]))
+        self.assertIn(b.status()["health"], ("first", "late"))
+
+
+    # -- what the review of the Mac reference found (2026-12-15): a check calls nothing damaged on a drive that has
+    #    gone away; a damaged copy never goes on counting as safe; a file that cannot be copied is said, and does not
+    #    make the backup late; one bad entry, a busy lock or a switch of drives never leaves a wrong answer behind.
+    def test_a_drive_that_goes_away_during_a_check_calls_nothing_damaged(self):
+        b, _files = self.backed_up(["a.jpg", "c.jpg"])
+        before = self.index()
+        checked_at = b.settings()["checkedAt"]
+        root, away = str(self.drive), str(self.drive) + ".away"
+
+        class Blip(FolderDest):
+            def size(self, rel):
+                if rel.endswith(".jpg") and os.path.isdir(root):
+                    os.rename(root, away)                               # unplugged in the middle of the check
+                return super().size(rel)
+
+        self.skew += 31 * DAY
+        try:
+            with mock.patch.object(Bmod, "make_dest", lambda rec, pw=None: Blip(rec["path"], rec.get("label", ""))):
+                out = b.check_now()
+        finally:
+            os.rename(away, root)
+        self.assertEqual((out["checked"], out["damaged"], out["lost"], out["skipped"], out["gone"]), (0, 0, 0, 1, True))
+        self.assertEqual(out["text"], "Could not check the copies on Test drive just now. ARK Cleanup tries again later.")
+        self.assertEqual(self.index(), before, "nothing marked, nothing put aside")
+        st = b.settings()
+        self.assertEqual((st["damaged"], st["lost"], st["checkedAt"]), (0, 0, checked_at), "and a check cut short is not dated")
+
+    def test_another_drive_in_its_place_calls_nothing_damaged(self):
+        b, _files = self.backed_up(["a.jpg"])
+        self.remote("Pictures/a.jpg").unlink()
+        marker = self.drive / M.ROOT / M.MARKER
+        kept = marker.read_bytes()
+
+        class Swapped(FolderDest):
+            def size(self, rel):
+                if rel.endswith(".jpg"):                                # another drive answers at the same place
+                    marker.write_text(json.dumps({"app": "ARK Cleanup", "v": 1, "id": "someone-elses-drive"}))
+                return super().size(rel)
+
+        self.skew += 31 * DAY
+        try:
+            with mock.patch.object(Bmod, "make_dest", lambda rec, pw=None: Swapped(rec["path"], rec.get("label", ""))):
+                out = b.check_now()
+        finally:
+            marker.write_bytes(kept)
+        self.assertEqual((out["checked"], out["damaged"], out["lost"], out["gone"]), (0, 0, 0, True))
+        self.assertNotIn("damaged", self.index()["files"][0])
+
+    def test_an_original_this_mac_cannot_look_at_leaves_the_copy_for_next_time(self):
+        b, (a,) = self.backed_up(["a.jpg"])
+        self.spoil("Pictures/a.jpg")
+        self.skew += 31 * DAY
+        os.chmod(a.parent, 0)                                           # Pictures cannot be looked into just now
+        try:
+            out = b.check_now()
+        finally:
+            os.chmod(a.parent, 0o755)
+        self.assertEqual((out["checked"], out["damaged"], out["lost"], out["skipped"]), (0, 0, 0, 1))
+        self.assertEqual(out["text"], "Could not check the copies on Test drive just now. ARK Cleanup tries again later.")
+        self.assertNotIn("damaged", self.index()["files"][0])
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (1, 1, 0), "it comes first again, and is found")
+
+    def test_an_original_the_app_may_not_read_is_never_called_lost(self):
+        b, (a,) = self.backed_up(["a.jpg"])
+        self.spoil("Pictures/a.jpg")
+        self.skew += 31 * DAY
+        os.chmod(a, 0)
+        try:
+            out = b.check_now()
+            self.assertEqual((out["checked"], out["damaged"], out["lost"]), (1, 1, 0), "it is still on this Mac")
+            self.assertEqual(self.index()["files"], [], "put aside, so the next backup copies it again")
+            self.skew += M.AUTO_EVERY
+            out = b.run(force=True)
+            self.assertEqual((out["copied"], out["failed"], out["cannot"]), (0, 0, 1))
+            b.configure({"ack": True})
+            st = b.status()
+            self.assertEqual((st["health"], st["headline"]), ("cannot", "1 file cannot be backed up"))
+            self.assertTrue(st["sentence"].startswith("ARK Cleanup is not allowed to read a.jpg. Everything else is safe. "
+                                                      "Last backed up today at "), st["sentence"])
+        finally:
+            os.chmod(a, 0o644)
+        self.skew += M.AUTO_EVERY
+        self.assertEqual(b.run()["copied"], 1)
+        self.assertEqual((b.status()["health"], b.settings()["cannot"]), ("safe", 0))
+        self.assertEqual(sha(self.remote("Pictures/a.jpg")), sha(a))
+
+    def test_an_added_folder_on_a_disk_that_is_not_connected(self):
+        disk = self.home / "PhotoDisk"
+        (disk / "Trips").mkdir(parents=True)
+        t = disk / "Trips" / "t.jpg"
+        t.write_bytes(os.urandom(MB))
+        b = self.backup()
+        b.configure({"add": {"path": str(disk / "Trips"), "target": "Trips"}})
+        self.assertEqual(b.run(force=True)["copied"], 1)
+        copy = self.drive / M.ROOT / "Test Mac" / "Trips" / "t.jpg"
+        data = bytearray(copy.read_bytes())
+        data[10] ^= 0xFF
+        copy.write_bytes(bytes(data))
+        os.rename(disk, str(disk) + ".unplugged")
+        self.skew += 31 * DAY
+        try:
+            out = b.check_now()
+        finally:
+            os.rename(str(disk) + ".unplugged", disk)
+        self.assertEqual((out["checked"], out["damaged"], out["lost"], out["skipped"]), (0, 0, 0, 1), "not lost: not here")
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (1, 1, 0), "the disk is back")
+        self.skew += M.AUTO_EVERY
+        self.assertEqual(b.run(force=True)["copied"], 1)
+        self.assertEqual(sha(copy), sha(t))
+
+    def test_a_copy_marked_damaged_no_longer_counts_as_one(self):
+        b, (a, c) = self.backed_up(["a.jpg", "c.jpg"])
+        bad = self.spoil("Pictures/a.jpg")
+        path = self.drive / M.ROOT / "Test Mac" / M.INDEX
+        index = json.loads(path.read_text())
+        for e in index["files"]:
+            if e["remote"] == "Pictures/a.jpg":
+                e["damaged"] = "2026-12-01T00:00:00Z"                   # as a check leaves it while the original is away
+        path.write_text(json.dumps(index))
+        self.skew += M.AUTO_EVERY
+        self.assertEqual(b.run()["copied"], 1, "its original is here: a good copy is made again")
+        folder = self.remote("Pictures/a.jpg").parent
+        self.assertEqual(sha(folder / "a (2).jpg"), sha(a))
+        self.assertEqual((folder / "a.jpg").read_bytes(), bad, "what is left of the damaged one is not touched")
+        self.assertEqual(b.settings()["safe"], 2, "the damaged copy is not counted as safe")
+        mine = json.loads(self.status_file().read_text())
+        self.assertEqual((mine["files"], mine["bytes"]), (2, 2 * MB))
+        self.assertEqual(b._kept(self.index(), b.settings(), self.rec)[0]["remote"], "Pictures/c.jpg",
+                         "Make room never counts on a damaged copy")
+
+    def test_a_busy_check_or_make_room_says_so_and_stops(self):
+        b, _files = self.backed_up(["a.jpg"])
+        b.lock.acquire()
+        try:
+            b.start_check()
+            found = b.wait_check(10)
+            b.start_room()
+            made = b.wait_room(10)
+        finally:
+            b.lock.release()
+        self.assertEqual((found["error"], made["error"]), (Bmod.BUSY, Bmod.BUSY))
+        st = b.status()
+        self.assertFalse(st["checking"]["running"] or b.rooming["running"] or st["running"])
+        self.assertEqual(st["health"], "safe")
+
+    def test_a_check_asked_for_while_another_runs_leaves_its_progress_shown(self):
+        b, _files = self.backed_up(["a.jpg"])
+        b.lock.acquire()                                                # a run holds the backup, and checks as it ends
+        try:
+            under_way = {"running": True, "done": 1, "count": 3}
+            b.checking = under_way
+            b.start_check()
+            found = b.wait_check(10)
+            self.assertEqual(found["error"], Bmod.BUSY)
+            self.assertIs(b.checking, under_way, "the check under way still shows how far it is")
+            self.assertEqual(b.status()["text"], "Checking: 1 of 3")
+        finally:
+            b.lock.release()
+
+    def test_a_file_no_longer_of_the_kinds_chosen_is_marked_not_put_aside(self):
+        doc = self.make_file("Pictures/notes.txt", MB, 3)
+        b = self.backup()
+        b.configure({"kinds": "all"})
+        self.assertEqual(b.run(force=True)["copied"], 1)
+        self.assertEqual(len(b._kept(self.index(), b.settings(), self.rec)), 1)
+        b.configure({"kinds": "memories"})                              # photos and videos only, from now on
+        self.assertEqual(b._kept(self.index(), b.settings(), self.rec), [],
+                         "Make room leaves alone a file the backup no longer copies")
+        bad = self.spoil("Pictures/notes.txt")
+        self.skew += 31 * DAY
+        out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"]), (1, 1, 0), "its original is still here")
+        self.assertEqual(self.remote("Pictures/notes.txt").read_bytes(), bad, "not put aside: no run would copy it again")
+        self.assertTrue(M.is_damaged(self.index()["files"][0]), "marked, and it stays")
+        self.assertTrue(doc.is_file())
+
+    def test_bring_everything_back_leaves_out_a_damaged_copy(self):
+        b, (a, c) = self.backed_up(["a.jpg", "c.jpg"])
+        self.spoil("Pictures/a.jpg")
+        a.unlink()
+        c.unlink()                                                      # as after Make room: the drive has the only copies
+        self.skew += 31 * DAY
+        self.assertEqual(b.check_now()["lost"], 1)
+        rows = b.restore_list(self.rec["id"])
+        self.assertEqual([(r["folder"], r["files"], r["bytes"]) for r in rows], [("Test Mac", 1, MB)])
+        b.restore(self.rec["id"], "Test Mac")
+        st = b.wait_restore(60)
+        self.assertEqual((st["status"], st["done"], st["already"], st["failed"]), ("done", 1, 0, 0), st)
+        self.assertTrue(c.is_file())
+        self.assertFalse(a.exists(), "what is left of a damaged copy is not brought back")
+
+    def test_a_drive_that_wants_a_new_sign_in_during_a_check_calls_nothing_damaged(self):
+        b, _files = self.backed_up(["a.jpg", "c.jpg"])
+        self.spoil("Pictures/a.jpg")
+        before = self.index()
+        checked_at = b.settings()["checkedAt"]
+
+        class Expired(FolderDest):
+            def read(self, rel, offset=0, chunk=M.CHUNK):
+                if rel.endswith(".jpg"):
+                    raise SignIn()                                      # the stored password is no longer accepted
+                return super().read(rel, offset, chunk)
+
+        self.skew += 31 * DAY
+        with mock.patch.object(Bmod, "make_dest", lambda rec, pw=None: Expired(rec["path"], rec.get("label", ""))):
+            out = b.check_now()
+        self.assertEqual((out["checked"], out["damaged"], out["lost"], out["skipped"], out["gone"], out["complete"]),
+                         (0, 0, 0, 1, True, False))
+        self.assertEqual(self.index(), before, "nothing marked, nothing put aside")
+        self.assertEqual(b.settings()["checkedAt"], checked_at, "and it is not dated")
+
+    def test_what_a_run_calls_safe_is_counted_after_its_own_check(self):
+        b, _files = self.backed_up(["a.jpg", "c.jpg"])
+        self.spoil("Pictures/a.jpg")
+        self.skew += 31 * DAY
+        b.run()
+        st = b.settings()
+        self.assertEqual((st["damaged"], st["safe"]), (1, 1), "the copy its check put aside is not counted as safe")
+
+    def test_the_check_after_a_run_goes_by_the_time_the_copying_ended(self):
+        self.make_file("Pictures/a.jpg", MB, 1)
+        b = self.backup()
+        wait, times = b.mover.wait, []
+
+        def long_copy(*args, **kw):
+            out = wait(*args, **kw)
+            self.skew += 600                                            # the copying took ten minutes
+            return out
+
+        start = int(time.time() + self.skew)
+        with mock.patch.object(b.mover, "wait", long_copy), \
+                mock.patch.object(b, "_after_run", lambda rec, s, now, **kw: times.append(now)):
+            self.assertEqual(b.run(force=True)["copied"], 1)
+        self.assertGreaterEqual(times[0], start + 600, "so it never reads back what the run has just copied")
+
+    def test_a_move_that_asks_for_the_drive_stops_the_check_within_a_file(self):
+        b, _files = self.backed_up(["a.jpg"])
+        self.make_file("Movies/long.mov", 3 * M.CHUNK, 5)
+        self.skew += M.AUTO_EVERY
+        self.assertEqual(b.run(force=True)["copied"], 1)
+        self.skew += 31 * DAY
+        before = b.settings()["checkedAt"]
+        reads, asked = [], {"v": False}
+
+        class Counting(FolderDest):
+            def read(self, rel, offset=0, chunk=M.CHUNK):
+                for blk in super().read(rel, offset, chunk):
+                    reads.append(rel)
+                    asked["v"] = True                                   # a move asks for the drive after one chunk
+                    yield blk
+
+        with mock.patch.object(Bmod, "make_dest", lambda rec, pw=None: Counting(rec["path"], rec.get("label", ""))), \
+                mock.patch.object(WorkLock, "asked", lambda self: asked["v"]):
+            out = b.check_now()
+        self.assertEqual(len(reads), 1, "it steps aside within the file")
+        self.assertEqual((out["checked"], out["skipped"], out["complete"]), (0, 0, False))
+        self.assertEqual(b.settings()["checkedAt"], before, "a check cut short is not dated")
+        self.assertFalse(any("checked" in e for e in self.index()["files"]))
+
+    def test_an_automatic_check_that_is_stopped_is_not_dated(self):
+        b, _files = self.backed_up(["a.jpg"])
+        self.skew += 31 * DAY
+        before = b.settings()["checkedAt"]
+        now = int(time.time() + self.skew)
+        b._after_run(self.rec, b.settings(), now, last_ok=now, check=True, may_run=lambda: False)
+        self.assertEqual(b.settings()["checkedAt"], before)
+        self.assertFalse(any("checked" in e for e in self.index()["files"]))
+        b._after_run(self.rec, b.settings(), now, last_ok=now, check=True)
+        self.assertEqual(b.settings()["checkedAt"], now)
+
+    def test_everyone_on_the_drive_is_this_mac_and_at_most_49_others(self):
+        b, _files = self.backed_up(["a.jpg"])
+        for i in range(M.FAMILY_MAX + 5):
+            (self.drive / M.ROOT / ("A%03d" % i)).mkdir()
+        self.skew += M.AUTO_EVERY
+        b.run()
+        names = [f["folder"] for f in Bmod.read_json(b.dir / "family.json", {})["folders"]]
+        self.assertEqual((len(names), names[0], names[1:3]), (M.FAMILY_MAX, "Test Mac", ["A000", "A001"]))
+        self.assertEqual(len(b.status()["family"]), M.FAMILY_MAX)
+
+    def test_a_name_that_cannot_be_written_stops_nothing(self):
+        b, _files = self.backed_up(["a.jpg"])
+        path = self.drive / M.ROOT / "Test Mac" / M.INDEX
+        index = json.loads(path.read_text())
+        index["files"].append(dict(index["files"][0], remote="Pictures/\ud800.jpg", source="/nowhere/\ud800.jpg",
+                                   moved="2020-01-01T00:00:00Z"))
+        path.write_text(json.dumps(index))                             # as JSON's own escape: \ud800
+        (self.drive / M.ROOT / M.README).unlink()
+        self.status_file().unlink()
+        self.make_file("Pictures/b.jpg", MB, 9)
+        self.skew += 2 * DAY
+        out = b.run()
+        self.assertEqual((out["copied"], out["failed"]), (1, 0))
+        self.assertTrue(self.status_file().is_file() and (self.drive / M.ROOT / M.README).is_file())
+        self.assertEqual(len(json.loads(path.read_text())["files"]), 3, "the index still reads, odd entry and all")
+        self.assertTrue((b.dir / "family.json").is_file())
+        b.start_check()
+        found = b.wait_check(30)
+        self.assertIsNone(found.get("error"), found)
+
+    def test_a_check_that_could_read_nothing_says_so(self):
+        b, _files = self.backed_up(["a.jpg", "b.jpg"])
+        self.skew += 31 * DAY
+
+        class Refusing(FolderDest):
+            def read(self, rel, offset=0, chunk=M.CHUNK):
+                if rel.endswith(".jpg"):
+                    raise Refused()
+                return super().read(rel, offset, chunk)
+
+        with mock.patch.object(Bmod, "make_dest", lambda rec, pw=None: Refusing(rec["path"], rec.get("label", ""))):
+            out = b.check_now()
+        self.assertEqual((out["checked"], out["skipped"], out["complete"]), (0, 2, True))
+        self.assertEqual(out["text"], "Could not check the copies on Test drive just now. ARK Cleanup tries again later.")
+
+    def test_online_only_copies_are_taken_on_the_sync_apps_word(self):
+        cloud = Path(self.tmp.name) / "OneDrive-Test"
+        cloud.mkdir()
+        crec = self.check(cloud, "cloud")
+        for i, n in enumerate(["a1.jpg", "a2.jpg", "z1.jpg"]):
+            self.make_file("Pictures/" + n, MB, i)
+        b = self.backup()
+        b._save(driveId=crec["id"])
+        self.assertEqual(b.run()["copied"], 3)
+        devdir = cloud / M.ROOT / "Test Mac" / "Pictures"
+        evicted = [os.lstat(devdir / n) for n in ("a1.jpg", "a2.jpg")]
+        real = Bmod.is_placeholder
+        answer = {"uploaded": None}
+        self.skew += 31 * DAY
+        with mock.patch.object(Bmod, "is_placeholder", lambda st: any(os.path.samestat(st, e) for e in evicted) or real(st)), \
+                mock.patch.object(Bmod, "cloud_uploaded", lambda paths: [answer["uploaded"]] * len(paths)):
+            out = b.check_now()
+            self.assertEqual((out["checked"], out["skipped"]), (1, 2), "the sync app does not say: not read, not called")
+            answer["uploaded"] = True
+            out = b.check_now()
+            self.assertEqual((out["checked"], out["skipped"]), (2, 0), "it says they are in the cloud")
+        index = json.loads((cloud / M.ROOT / "Test Mac" / M.INDEX).read_text())
+        self.assertTrue(all("checked" in e for e in index["files"]))
+
+    def test_a_file_too_big_for_the_drive_is_said_and_the_backup_is_not_late(self):
+        self.make_file("Pictures/a.jpg", MB, 1)
+        big = self.home / "Movies" / "long.mov"
+        with open(big, "wb") as fh:
+            fh.truncate(M.FAT_LIMIT + 1)                                 # sparse: takes no room here
+        b = self.backup()
+        b._save(since=int(time.time() + self.skew))
+        with mock.patch.object(FolderDest, "fs", lambda self: "msdos"):
+            out = b.run()
+            self.assertEqual((out["copied"], out["failed"], out["cannot"]), (1, 0, 1))
+            for day in range(8):                                        # a week and a day of new photos
+                self.make_file("Pictures/day%d.jpg" % day, MB, 100 + day)
+                self.skew += DAY
+                out = b.run()
+                self.assertEqual((out["copied"], out["failed"], out["cannot"]), (1, 0, 1))
+            st = b.status()
+        self.assertEqual((st["health"], st["headline"], st["button"]), ("cannot", "1 file cannot be backed up", ""))
+        self.assertTrue(st["sentence"].startswith("long.mov is over 4 GB. The format of Test drive (FAT32) cannot hold "
+                                                  "files that big. Everything else is safe. Last backed up today at "),
+                        st["sentence"])
+        own = next(r for r in st["family"] if r["own"])
+        self.assertIn(" · safe as of today at ", own["line"])
+        big.unlink()
+        self.skew += M.AUTO_EVERY
+        b.run()
+        self.assertEqual((b.status()["health"], b.settings()["cannot"]), ("safe", 0))
+
+    def test_a_folder_named_by_the_index_is_never_renamed(self):
+        b, _files = self.backed_up(["a.jpg", "c.jpg"])
+        known = self.home / "Movies" / "known.bin"                     # any file whose bytes and date are known
+        known.write_bytes(b"x" * 1000)
+        path = self.drive / M.ROOT / "Test Mac" / M.INDEX
+        index = json.loads(path.read_text())
+        index["files"].append({"remote": "Pictures", "source": str(known), "size": 1000,
+                               "mtime": Bmod.mtime_ms(os.lstat(known)), "sha256": sha(known),
+                               "moved": "2020-01-01T00:00:00Z", "kept": True})
+        path.write_text(json.dumps(index))
+        self.skew += 2 * DAY
+        b.check_now()
+        dev = self.drive / M.ROOT / "Test Mac"
+        self.assertEqual(sorted(p.name for p in dev.iterdir() if not p.name.startswith(".")), ["Pictures"])
+        self.assertTrue((dev / "Pictures" / "a.jpg").is_file() and (dev / "Pictures" / "c.jpg").is_file())
+
+    def test_a_drive_changed_during_a_check_keeps_its_findings_to_itself(self):
+        b, (a,) = self.backed_up(["a.jpg"])
+        a.unlink()
+        self.spoil("Pictures/a.jpg")
+        second = Path(self.tmp.name) / "second"
+        second.mkdir()
+        rec2 = self.check(second)
+        real = Bmod.Backup._copy_state
+
+        def switch(self_, dest, rec, full, e):
+            b.configure({"driveId": rec2["id"]})                       # the person chooses another drive meanwhile
+            return real(self_, dest, rec, full, e)
+
+        self.skew += 31 * DAY
+        with mock.patch.object(Bmod.Backup, "_copy_state", switch):
+            out = b.check_now()
+        self.assertEqual(out["lost"], 1, "what it found on the first drive is said")
+        st = b.settings()
+        self.assertEqual((st["driveId"], st["damaged"], st["lost"], st["checkedAt"]), (rec2["id"], 0, 0, 0))
+        self.assertEqual(b.status()["health"], "first")
+
+    def test_an_automatic_check_in_the_app_says_it_is_checking(self):
+        b, _files = self.backed_up(["a.jpg"])
+        self.skew += 31 * DAY
+        seen = []
+        real = Bmod.Backup._copy_state
+
+        def look(self_, dest, rec, full, e):
+            seen.append(b.status())
+            return real(self_, dest, rec, full, e)
+
+        with mock.patch.object(Bmod.Backup, "_copy_state", look):
+            b.start_now(force=False)
+            b.thread.join(30)
+        self.assertEqual((seen[0]["health"], seen[0]["headline"], seen[0]["sentence"]),
+                         ("working", "Checking your backup", "Checking: 0 of 1"))
+        self.assertFalse(b.status()["checking"]["running"])
+
+
+class SaidWhen(unittest.TestCase):
+    def test_today_yesterday_and_a_date(self):
+        now = time.mktime((2026, 12, 15, 9, 30, 0, 0, 0, -1))
+        at = lambda *t: time.mktime(t + (0, 0, -1))                    # noqa: E731
+        self.assertEqual(Bmod.said_when(at(2026, 12, 15, 7, 42, 0), now), "today at 7:42")
+        self.assertEqual(Bmod.said_when(at(2026, 12, 14, 21, 5, 0), now), "yesterday at 21:05")
+        self.assertEqual(Bmod.said_when(at(2026, 12, 1, 8, 0, 0), now), "on 1 December")
+        self.assertEqual(Bmod.said_when(at(2025, 12, 31, 8, 0, 0), now), "on 31 December 2025")
+        self.assertEqual(Bmod.said_when(at(2026, 12, 15, 7, 42, 0), now, hour12=True), "today at 7:42 AM")
+        self.assertEqual(Bmod.said_when(at(2026, 12, 15, 19, 42, 0), now, hour12=True), "today at 7:42 PM")
+        self.assertEqual(Bmod.said_when(at(2026, 12, 14, 0, 5, 0), now, hour12=True), "yesterday at 12:05 AM")
+        self.assertEqual(Bmod.said_when(at(2026, 12, 14, 12, 30, 0), now, hour12=True), "yesterday at 12:30 PM")
+        self.assertEqual(M.as_of(Bmod.said_when(at(2026, 12, 1, 8, 0, 0), now)), "1 December", "Safe as of 1 December")
+        self.assertEqual(Bmod.said_when(0, now), "")
+        self.assertEqual(Bmod.iso_of(0), "")
+        self.assertEqual(M.iso_seconds(Bmod.iso_of(1_800_000_000)), 1_800_000_000)

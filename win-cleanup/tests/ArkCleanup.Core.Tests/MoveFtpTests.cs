@@ -110,7 +110,7 @@ public sealed class MoveFtpTests : IDisposable
     public async Task A_wrong_password_is_refused_as_such()
     {
         NeedRig();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => FtpTarget.ConnectAsync(Settings(password: "not-it"), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<DriveSignInException>(() => FtpTarget.ConnectAsync(Settings(password: "not-it"), TestContext.Current.CancellationToken));     // an UnauthorizedAccessException that asks for a sign-in
     }
 
     [Fact]

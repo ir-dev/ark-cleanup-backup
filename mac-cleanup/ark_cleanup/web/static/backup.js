@@ -1,5 +1,7 @@
-/* Back up by itself, Make room by itself and the way into Bring everything back (move-spec/SPEC.md, second round).
-   Talks to /api/backup*; choosing a drive and the restore steps live in move.js. Wording comes from SPEC.md. */
+/* Back up by itself, Make room by itself and the way into Bring everything back (move-spec/SPEC.md, second and third
+   rounds). Talks to /api/backup*; choosing a drive and the restore steps live in move.js. Wording comes from SPEC.md;
+   the answer, the rows of Everyone on the drive, the room line and the check result come from the server in
+   movecore's words, and anything that came from a drive is only ever set as text. */
 (function () {
   "use strict";
   const U = window.ArkUI, MV = window.ArkMove;
@@ -9,13 +11,50 @@
   const DEVICE = "Mac";
   const B = { st: null, poll: null };
 
-  function when(seconds) {
-    const d = new Date(seconds * 1000), now = new Date();
-    const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    if (d.toDateString() === now.toDateString()) return "today at " + time;
-    const y = new Date(now); y.setDate(now.getDate() - 1);
-    if (d.toDateString() === y.toDateString()) return "yesterday at " + time;
-    return "on " + d.toLocaleDateString();
+  // The answer to "is everything safe?" (SPEC.md "Is everything safe?"): headline, sentence and at most one button.
+  function renderAnswer(st) {
+    $("bkAnswer").dataset.health = st.health || "off";
+    $("bkHeadline").textContent = st.headline || "";
+    $("bkSentence").textContent = st.sentence || "";
+    const act = $("bkAct");
+    act.textContent = st.button || "";
+    act.hidden = !st.button;
+    act.disabled = !!st.running;
+  }
+  function renderCheck(st) {
+    const el = $("bkChecked"), got = st.checked, checking = st.checking && st.checking.running;
+    let text = "", bad = false;
+    if (checking) text = "";
+    else if (got && got.error) { text = "Could not check your backup: " + got.error + "."; bad = true; }
+    else if (got && got.text) { text = got.text; bad = (got.damaged || 0) + (got.lost || 0) > 0; }
+    else if (st.checkedWhen) text = "Last checked " + st.checkedWhen + ".";
+    el.textContent = text;
+    el.hidden = !text;
+    el.classList.toggle("bad", bad);
+  }
+  // Everyone on the drive (SPEC.md "Everyone on the drive"). Each row's words were made by the server from a status
+  // file on the drive, which anyone can write: textContent only.
+  function renderFamily(st) {
+    const rows = st.family || [], box = $("bkFamily");
+    box.hidden = !rows.length;
+    if (!rows.length) return;
+    $("bkFamilyTitle").textContent = "Everyone on " + driveLabel();
+    const list = $("bkFamilyRows");
+    list.textContent = "";
+    rows.forEach((r) => {
+      const li = document.createElement("li");
+      li.textContent = r.line || r.folder || "";
+      if (r.own) li.classList.add("own");
+      if (!r.lastOk) li.classList.add("unknown");
+      else if (r.late) li.classList.add("late");
+      list.appendChild(li);
+    });
+    const notes = [];
+    if (st.familyWhen) notes.push("As of " + st.familyWhen + ".");
+    if (rows.length === 1 && rows[0].own) {
+      notes.push("Other phones and computers at home can back up to " + driveLabel() + " too. Each gets its own folder and shows up here.");
+    }
+    $("bkFamilyNote").textContent = notes.join(" ");
   }
 
   function render(st) {
@@ -23,9 +62,15 @@
     const box = $("backupBox");
     box.hidden = false;
     box.classList.toggle("off", !st.on);
+    renderAnswer(st);
     $("bkOn").checked = !!st.on;
     $("bkWhere").textContent = st.drive ? st.drive.label : "No drive chosen yet";
     $("bkChoose").textContent = st.drive ? "Change" : "Choose a drive";
+    const runway = st.runway || {};
+    $("bkRunway").textContent = runway.text || "";
+    $("bkRunway").hidden = !runway.text;
+    $("bkRunway").classList.toggle("tight", !!runway.tight);
+    $("bkMixed").hidden = !st.mixed;
     document.querySelectorAll('input[name="bkKinds"]').forEach((r) => { r.checked = r.value === st.kinds; });
     document.querySelectorAll('input[name="bkRoomRule"]').forEach((r) => { r.checked = r.value === st.room; });
     $("bkBattery").checked = !!st.onBattery;
@@ -37,14 +82,13 @@
       (a.here ? "" : '<span class="bkGone">Not on this ' + DEVICE + " just now</span>") +
       '<button class="btn link small" type="button" data-i="' + i + '" data-act="change">Change</button>' +
       '<button class="btn link small" type="button" data-i="' + i + '" data-act="remove">Remove</button></div>').join("");
-    const lines = [];
-    if (st.text) lines.push(st.text);
-    if (!st.running && st.lastOk) lines.push("Last backed up " + when(st.lastOk) + ".");
-    const status = $("bkStatus");
-    status.textContent = lines.join(" ");
-    status.hidden = !lines.length;
+    const checking = !!(st.checking && st.checking.running);
+    const rooming = /^Making room/.test(st.text || "");
     $("bkNow").disabled = !st.drive || st.running;
-    $("bkNow").textContent = st.running && !/^Making room/.test(st.text || "") ? "Backing up…" : "Back up now";
+    $("bkNow").textContent = st.running && !checking && !rooming ? "Backing up…" : "Back up now";
+    $("bkCheck").disabled = !st.drive || st.running;
+    renderCheck(st);
+    renderFamily(st);
     const room = st.room_now || { files: 0, bytes: 0 };
     $("bkRoomNow").hidden = !room.files;
     $("bkRoomNow").textContent = "Make room now (" + human(room.bytes) + ")";
@@ -74,6 +118,27 @@
     MV.pickDrive("backup", "ARK Cleanup copies new photos and videos there and checks every copy. Nothing is removed from this " + DEVICE + ".",
       (drive) => set(Object.assign({ driveId: drive.id }, after || {})));
   }
+
+  async function backUpNow() {
+    try { render(await api("/api/backup/now", {})); } catch (e) { toast(e.message, 6000); }
+  }
+  // The answer's button (SPEC.md "The answer's buttons").
+  $("bkAct").onclick = () => {
+    const st = B.st || {};
+    if (st.button === "Set up backup") {
+      if (st.drive) return set({ on: true });     // the drive is known and was checked: just turn it on
+      return chooseDrive({ on: true });
+    }
+    if (st.button === "Back up now") return backUpNow();
+    if (st.button === "Sign in") {
+      return MV.signInTo(st.driveId, "ARK Cleanup copies new photos and videos there and checks every copy. Nothing is removed from this " + DEVICE + ".",
+        async (drive) => { await set({ driveId: drive.id }); backUpNow(); });
+    }
+    if (st.button === "OK") return set({ ack: true });
+  };
+  $("bkCheck").onclick = async () => {
+    try { render(await api("/api/backup/check", {})); } catch (e) { toast(e.message, 6000); }
+  };
 
   $("bkOn").onchange = () => {
     const on = $("bkOn").checked;
@@ -152,9 +217,7 @@
     if (b.dataset.act === "change") return openMap("change", a, a.target);
     if (confirm("Stop backing up " + a.shown + "? What is already on " + driveLabel() + " stays there.")) set({ remove: a.path });
   });
-  $("bkNow").onclick = async () => {
-    try { render(await api("/api/backup/now", {})); } catch (e) { toast(e.message, 6000); }
-  };
+  $("bkNow").onclick = backUpNow;
   $("bkRoomNow").onclick = async () => {
     const room = (B.st && B.st.room_now) || { files: 0, bytes: 0 };
     const label = (B.st && B.st.drive && B.st.drive.label) || "the drive";

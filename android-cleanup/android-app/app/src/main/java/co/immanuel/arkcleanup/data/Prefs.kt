@@ -54,6 +54,8 @@ class Prefs(ctx: Context) {
     var lastReminderAt: Long get() = long("lastReminderAt", 0); set(v) = put { putLong("lastReminderAt", v) }
     var lastLowSpaceAt: Long get() = long("lastLowSpaceAt", 0); set(v) = put { putLong("lastLowSpaceAt", v) }
     var firstRunAt: Long get() = long("firstRunAt", 0); set(v) = put { putLong("firstRunAt", v) }
+    /** The backup screen has asked once for notifications (move-spec/SPEC.md "A reminder"): it never asks again, whatever the answer. */
+    var backupNotifyAsked: Boolean get() = bool("backupNotifyAsked", false); set(v) = put { putBoolean("backupNotifyAsked", v) }
 
     // ---------------------------------------------------------------- look
     /** "system", "light" or "dark". */

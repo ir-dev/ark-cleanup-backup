@@ -16,7 +16,7 @@
         <!-- pick a drive -->
         <StackPanel Spacing="10" IsVisible="{Binding IsPick}">
           <TextBlock Classes="h1" Text="{x:Static mv:MoveWords.PickTitle}" />
-          <TextBlock Classes="muted" Text="{Binding SelectionText}" />
+          <TextBlock Classes="muted wrap" Text="{Binding PickText}" />
           <Border Classes="warn" IsVisible="{Binding HasProblem}">
             <StackPanel Spacing="2">
               <TextBlock Text="{Binding ProblemTitle}" FontWeight="SemiBold" IsVisible="{Binding HasProblemTitle}" />
@@ -267,6 +267,33 @@
           </ItemsControl>
           <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button Classes="primary big" Content="{x:Static mv:MoveWords.Done}" Command="{Binding CloseCommand}" IsDefault="True" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Bring everything back (SPEC.md): the device folders on the drive, this PC's first; then the files go back -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsRestore}">
+          <TextBlock Classes="h1 wrap" Text="{Binding RestoreTitle}" />
+          <TextBlock Classes="muted wrap" Text="{Binding RestoreText}" IsVisible="{Binding HasRestoreText}" />
+          <ProgressBar Classes="meter" Minimum="0" Maximum="1" Value="{Binding RestoreValue}" IsVisible="{Binding IsRestoring}" />
+          <TextBlock Classes="muted small" Text="{x:Static mv:MoveWords.RestoreLooking}" IsVisible="{Binding IsListing}" />
+          <ItemsControl ItemsSource="{Binding RestoreRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:RestoreRowViewModel">
+                <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,3"
+                        Command="{Binding $parent[UserControl].((vm:MoveViewModel)DataContext).BringBackCommand}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Text}">
+                  <TextBlock Classes="wrap" Text="{Binding Text}" FontWeight="SemiBold" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted small wrap" Text="{x:Static mv:MoveWords.RestoreOther}" IsVisible="{Binding RestoreHasOther}" />
+          <TextBlock FontWeight="SemiBold" Classes="wrap" Text="{x:Static mv:MoveWords.RestoreNothing}" IsVisible="{Binding RestoreEmpty}" />
+          <Border Classes="warn" IsVisible="{Binding HasRestoreWarn}"><TextBlock Text="{Binding RestoreWarn}" /></Border>
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Classes="ghost big" Content="{x:Static mv:MoveWords.Back}" Command="{Binding BackCommand}" IsEnabled="{Binding !IsRestoring}"
+                    IsVisible="{Binding !RestoreEnded}" />
+            <Button Classes="primary big" Content="{x:Static mv:MoveWords.Done}" Command="{Binding CloseCommand}" IsVisible="{Binding RestoreEnded}" IsDefault="True" />
           </StackPanel>
         </StackPanel>
 

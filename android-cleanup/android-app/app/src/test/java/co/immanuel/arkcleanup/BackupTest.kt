@@ -172,10 +172,12 @@ class BackupTest {
 
         // Not due yet: the hourly look does nothing at all.
         assertFalse(b.turn("periodic").ran)
-        // A second run copies nothing: no file is written but none either is read back.
+        // A second run copies nothing: no file is written but none either is read back. (The app's own small files on
+        // the drive are read: the marker, the index, this phone's status file and the Read me.)
         var writes = 0
         var reads = 0
-        val again = backup({ HookDest(drive).apply { onWrite = { writes++ }; onRead = { rel, _ -> if (!rel.endsWith(".ark-destination") && !rel.endsWith(".ark-index.json")) reads++ } } })
+        val own = listOf(".ark-destination", ".ark-index.json", MoveCore.STATUS, MoveCore.README)
+        val again = backup({ HookDest(drive).apply { onWrite = { writes++ }; onRead = { rel, _ -> if (own.none { rel.endsWith(it) }) reads++ } } })
         val t2 = again.turn("manual")
         assertEquals(0, t2.copied); assertEquals(0, writes); assertEquals(0, reads)
         assertEquals(3, entries().size)

@@ -268,18 +268,21 @@ public sealed class FtpTarget : IMoveTarget, IFtpFolders
         catch (Exception ex) when (ex is not OperationCanceledException) { throw Map(ex, _client.IsConnected); }
     }
 
-    /// <summary>452/552 mean the drive is full; a lost connection means the drive is gone; the rest is the drive refusing.</summary>
+    /// <summary>
+    /// 452/552 mean the drive is full; a lost connection means the drive is gone; 530 (also when the client signs in
+    /// again by itself after a lost connection) means it asks to be signed in again; the rest is the drive refusing.
+    /// </summary>
     internal static Exception Map(Exception ex, bool connected)
     {
-        if (ex is DriveFullException or DriveGoneException or NotHomeNetworkException or ServerTrustException) return ex;
+        if (ex is DriveFullException or DriveGoneException or NotHomeNetworkException or ServerTrustException or DriveSignInException) return ex;
         if (ex is FtpCommandException fc)
         {
             if (fc.CompletionCode is "452" or "552") return new DriveFullException(MoveWords.ReasonFull, ex);
-            if (fc.CompletionCode is "530") return new UnauthorizedAccessException(MoveWords.WrongPassword, ex);
+            if (fc.CompletionCode is "530") return new DriveSignInException(MoveWords.WrongPassword, ex);
             if (fc.CompletionCode is "421") return new DriveGoneException(MoveWords.ReasonGone, ex);
             return new IOException(fc.Message, ex);
         }
-        if (ex is FtpAuthenticationException) return new UnauthorizedAccessException(MoveWords.WrongPassword, ex);
+        if (ex is FtpAuthenticationException) return new DriveSignInException(MoveWords.WrongPassword, ex);
         if (ex is SocketException or TimeoutException or FtpMissingSocketException || (ex is IOException && !connected))
             return new DriveGoneException(MoveWords.ReasonGone, ex);
         if (ex is FtpSecurityNotAvailableException || ex is System.Security.Authentication.AuthenticationException)

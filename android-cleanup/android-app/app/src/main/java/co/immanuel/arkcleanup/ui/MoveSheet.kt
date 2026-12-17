@@ -10,6 +10,10 @@
  *   progress  one bar, time left, speed, a row per file; Pause, Carry on, Stop
  *   done      what was moved and what stayed
  *   guide     the set-up steps, with the video
+ * The same picker, check and sign-in choose the drive of Back up by itself (purpose "backup": the check alone, then
+ * the backup screen has the drive) and of Bring everything back (purpose "restore"):
+ *   restore   Bring back from {drive}: the device folders on it
+ *   restoring Bringing back {done} of {n}, then what came back
  * And the Moved list (Manage › Moved to a drive), with Bring back.
  */
 package co.immanuel.arkcleanup.ui
@@ -38,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewModelScope
 import co.immanuel.arkcleanup.R
+import co.immanuel.arkcleanup.core.BackupView
 import co.immanuel.arkcleanup.core.DriveAddress
 import co.immanuel.arkcleanup.core.DriveGone
 import co.immanuel.arkcleanup.core.DriveRec
@@ -63,6 +69,9 @@ import co.immanuel.arkcleanup.core.NotHome
 import co.immanuel.arkcleanup.core.Picked
 import co.immanuel.arkcleanup.core.Plan
 import co.immanuel.arkcleanup.core.Request
+import co.immanuel.arkcleanup.core.Restore
+import co.immanuel.arkcleanup.core.RestoreFolder
+import co.immanuel.arkcleanup.core.RestoreResult
 import co.immanuel.arkcleanup.core.SignIn
 import co.immanuel.arkcleanup.core.Smb1Only
 import co.immanuel.arkcleanup.core.human
@@ -97,9 +106,19 @@ private fun words(e: Throwable): String = when (e) {
     else -> e.message ?: e.javaClass.simpleName
 }
 
-/** One move being set up, or the move under way. Lives in AppState, so turning the phone keeps it. */
-class MoveFlow(val state: AppState, val requests: List<Request>?) {
-    var step by mutableStateOf(if (requests == null) "progress" else "pick")
+/**
+ * One move being set up, or the move under way. Lives in AppState, so turning the phone keeps it. `purpose` "backup"
+ * and "restore" only choose and check a drive, as the Mac's pickDrive does: a drive that passed its check goes to
+ * `onDrive` (Back up by itself), or its device folders are offered to bring back (Bring everything back).
+ * `expect`: the backup's answer Sign in, for the drive with that id. Whatever answers at its address asked for the
+ * password, so the check of that drive must find its own marker there and never makes one (SPEC.md "Signing in again
+ * proves the drive"). Another drive picked in the same sheet is Change, and gets the usual check.
+ */
+class MoveFlow(
+    val state: AppState, val requests: List<Request>?, val purpose: String = "move", private val expect: String? = null,
+    private val onDrive: ((DriveRec) -> Unit)? = null,
+) {
+    var step by mutableStateOf(if (purpose == "move" && requests == null) "progress" else "pick")
     private var beforeGuide = "pick"
     var busy by mutableStateOf("")
     var error by mutableStateOf("")
@@ -123,6 +142,12 @@ class MoveFlow(val state: AppState, val requests: List<Request>?) {
     var naming by mutableStateOf<String?>(null)
     /** The person has chosen this new FTP drive's folder: a sign-in asked for again later goes straight to the check. */
     private var folderChosen = false
+    /** Bring everything back: the device folders on the drive (null while they are read), how far the one chosen is, what came of it. */
+    var restoreFolders by mutableStateOf<List<RestoreFolder>?>(null)
+    var restoreDone by mutableIntStateOf(0)
+    var restoreCount by mutableIntStateOf(0)
+    var restoreResult by mutableStateOf<RestoreResult?>(null)
+    @Volatile private var restoreStopped = false
     private val runner get() = state.runner
     private val device by lazy { runner.discovery.deviceName() }
     private var works = 0
@@ -305,6 +330,7 @@ class MoveFlow(val state: AppState, val requests: List<Request>?) {
 
     fun check() {
         val d0 = drive ?: return
+        if (purpose != "move") { checkOnly(d0); return }
         val reqs = requests ?: return
         step = "checking"
         lines = emptyList()
@@ -338,6 +364,74 @@ class MoveFlow(val state: AppState, val requests: List<Request>?) {
         }
     }
 
+    /**
+     * Back up by itself and Bring everything back: the check alone (the marker, this phone's folder, the Read me; no
+     * speed test, nothing planned). The password is kept as for a move. Then the backup has its drive, or the drive's
+     * device folders are offered to bring back.
+     */
+    private fun checkOnly(d0: DriveRec) {
+        step = "checking"
+        lines = emptyList()
+        work("Checking your drive…", onError = { if (it is SignIn && d0.network) step = "signin" }) {
+            val pw = runner.password(d0)
+            val (d, free) = withContext(Dispatchers.IO) { runner.checkDrive(d0, expect?.takeIf { it.isNotEmpty() && it == d0.id }) }
+            runner.keepPassword(d0, d, pw, remember || (runner.secrets.has(d.id) && password.isEmpty()))
+            drive = d
+            lines = listOfNotNull("Found ${d.label}", if (d.network) "Signed in" else null, if (free >= 0) human(free) + " free" else null)
+            if (state.moveFlow !== this@MoveFlow) return@work           // the sheet was closed meanwhile: nothing is chosen
+            if (purpose == "restore") restoreList(d)
+            else { state.closeMove(); onDrive?.invoke(d) }
+        }
+    }
+
+    /** Bring back from {drive}: every device folder on it with something to bring back, this phone's own first. */
+    private fun restoreList(d: DriveRec) {
+        step = "restore"
+        restoreFolders = null
+        restoreResult = null
+        work("Looking…", onError = { if (it is SignIn && d.network) step = "signin" }) {
+            val list = withContext(Dispatchers.IO) { runner.onDrive(d) { dest -> Restore.list(dest, device) } }
+            if (step == "restore" && drive == d) restoreFolders = list.filter { it.files > 0 }
+        }
+    }
+
+    /**
+     * Bring one device folder back below the phone's storage (core/Backup.kt, Restore.run): nothing is written over,
+     * the copies on the drive stay, and doing it again carries on. It runs while the sheet is open, the screen kept on.
+     */
+    fun restore(folder: RestoreFolder) {
+        val d = drive ?: return
+        if (busy.isNotEmpty()) return
+        restoreStopped = false
+        restoreDone = 0
+        restoreCount = folder.files
+        restoreResult = null
+        step = "restoring"
+        work(BackupView.restoreProgress(0, folder.files)) {
+            val base = runner.phoneTop() ?: Environment.getExternalStorageDirectory()
+            val back = ArrayList<String>()
+            try {
+                restoreResult = withContext(Dispatchers.IO) {
+                    runner.backup.holding {                // no backup turn, check or Make room meanwhile
+                        runner.onDrive(d) { dest ->
+                            Restore.run(dest, folder, base, ::freeOn, cancel = { restoreStopped },
+                                onProgress = { done, n -> state.viewModelScope.launch { restoreDone = done; restoreCount = n } },
+                                onFile = { f -> synchronized(back) { back.add(f.path) } })
+                        }
+                    }
+                }
+            } finally {
+                val got = synchronized(back) { back.toList() }
+                if (got.isNotEmpty()) { restoreDone = maxOf(restoreDone, got.size); state.filesChanged(got) }
+            }
+        }
+    }
+
+    fun stopRestore() { restoreStopped = true }
+
+    /** The free room where a file is going (the same figure as the rest of the app); not known: let the copy find out. */
+    private fun freeOn(f: File): Long = try { StatFs(generateSequence(f) { it.parentFile }.first { it.exists() }.path).availableBytes } catch (e: Exception) { Long.MAX_VALUE }
+
     /** The files that would go now: all of them, or the biggest that fit when the person chose that. */
     fun goingIds(p: Plan): List<String> = only ?: p.files.filter { it.id !in p.fit.tooBig }.map { it.id }
 
@@ -357,8 +451,9 @@ fun MoveSheet(state: AppState, flow: MoveFlow) {
     val t = LocalTones.current
     val s = state.moveState
     val step = if (flow.step == "progress" && s?.finished == true) "done" else flow.step
-    KeepScreenOn(step == "progress" && s?.active == true)
-    Sheet({ state.closeMove() }) {
+    val restoring = step == "restoring" && flow.busy.isNotEmpty()
+    KeepScreenOn((step == "progress" && s?.active == true) || restoring)
+    Sheet({ state.closeMove() }, locked = restoring) {
         when (step) {
             "pick" -> Pick(state, flow)
             "find" -> {
@@ -445,6 +540,65 @@ fun MoveSheet(state: AppState, flow: MoveFlow) {
             "progress" -> Progress(state, flow)
             "done" -> Done(state, s)
             "guide" -> Guide { flow.leaveGuide() }
+            "restore" -> RestoreList(flow)
+            "restoring" -> Restoring(state, flow)
+        }
+    }
+}
+
+/** Bring back from {drive} (SPEC.md "Bring everything back"): its device folders, this phone's own first. Their names came from the drive: text only. */
+@Composable
+private fun RestoreList(flow: MoveFlow) {
+    val t = LocalTones.current
+    val list = flow.restoreFolders
+    SheetTitle(BackupView.restoreTitle(flow.drive?.label), BackupView.RESTORE_TEXT)
+    if (flow.error.isNotEmpty()) Note(flow.error, "warn")
+    else if (list == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CircularProgressIndicator(color = t.accent)
+        Muted("Looking…")
+    }
+    else if (list.isEmpty()) Note(BackupView.RESTORE_EMPTY) { Muted(BackupView.RESTORE_EMPTY_WHY) }
+    else for (f in list) Panel(onClick = if (flow.busy.isEmpty()) ({ flow.restore(f) }) else null, pad = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Ic("restore", 22.dp, t.accent)
+            Text(BackupView.restoreRow(f.name, f.files, f.size, f.own), fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Ic("right", 18.dp, t.muted)
+        }
+    }
+    SheetActions { SoftButton("Back", { flow.backToPick() }) }
+}
+
+/** Bringing back {done} of {n}; then what came back, what was already here, and what could not be. */
+@Composable
+private fun Restoring(state: AppState, flow: MoveFlow) {
+    val t = LocalTones.current
+    val r = flow.restoreResult
+    val label = flow.drive?.label
+    when {
+        flow.busy.isNotEmpty() -> {
+            SheetTitle(BackupView.restoreTitle(label), BackupView.restoreProgress(flow.restoreDone, flow.restoreCount))
+            ProgressLine(if (flow.restoreCount > 0) flow.restoreDone.toFloat() / flow.restoreCount else 0f)
+            Muted(BackupView.RESTORE_TEXT, small = true)
+            SheetActions { LinkButton("Stop", { flow.stopRestore() }, color = t.red) }
+        }
+        r != null && r.needed > 0 -> {
+            SheetTitle(BackupView.RESTORE_NONE)
+            Note(BackupView.restoreNoRoom(r.free, r.needed), "warn")
+            SheetActions { MainButton("Done", { state.closeMove() }) }
+        }
+        r != null -> {
+            val more = listOf(BackupView.restoreAlready(r.already), BackupView.restoreFailed(r.failed)).filter { it.isNotEmpty() }.joinToString(" ")
+            SheetTitle(BackupView.restoreDone(r.brought), more.ifEmpty { null })
+            SheetActions { MainButton("Done", { state.closeMove() }) }
+        }
+        else -> {
+            // The drive went away, or wants its sign-in, part of the way: what came back stays, and doing it again carries on.
+            SheetTitle(if (flow.restoreDone > 0) BackupView.restoreDone(flow.restoreDone) else BackupView.RESTORE_NONE)
+            if (flow.error.isNotEmpty()) Note(flow.error, "warn")
+            SheetActions {
+                SoftButton("Back", { flow.backToPick() })
+                MainButton("Done", { state.closeMove() })
+            }
         }
     }
 }
@@ -456,8 +610,13 @@ private fun Pick(state: AppState, flow: MoveFlow) {
     var how by remember { mutableStateOf("") }
     val usb = remember { state.runner.discovery.usbDrives(state.storage) }
     val known = remember(state.movedRev, flow.busy) { flow.remembered() }
-    SheetTitle("Where should they go?", human(reqs.sumOf { it.size }) + " · " + co.immanuel.arkcleanup.core.plural(reqs.size, "item") +
-        ". Each file is copied to your drive, checked, and only then removed from this phone.")
+    // The Mac keeps the one title for every purpose; what the drive is for is said under it.
+    SheetTitle("Where should they go?", when (flow.purpose) {
+        "backup" -> BackupView.CHOOSING
+        "restore" -> BackupView.RESTORE_CHOOSING
+        else -> human(reqs.sumOf { it.size }) + " · " + co.immanuel.arkcleanup.core.plural(reqs.size, "item") +
+            ". Each file is copied to your drive, checked, and only then removed from this phone."
+    })
     if (flow.error.isNotEmpty()) Note(flow.error, "warn")
     for (d in known) Panel(onClick = { flow.chooseRemembered(d) }, pad = 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

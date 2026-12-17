@@ -104,6 +104,7 @@
       <StreamGeometry x:Key="IconChevron">M7.4 8.6 12 13.2 16.6 8.6 18 10 12 16 6 10Z</StreamGeometry>
       <StreamGeometry x:Key="IconCheck">M9 16.2 4.8 12 3.4 13.4 9 19 21 7 19.6 5.6Z</StreamGeometry>
       <StreamGeometry x:Key="IconInfo">M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2Z M11 10H13V17H11Z M11 6H13V8H11Z</StreamGeometry>
+      <StreamGeometry x:Key="IconBackup">M11 16V7.8L8.4 10.4 7 9 12 4 17 9 15.6 10.4 13 7.8V16Z M4 14H6V18H18V14H20V20H4Z</StreamGeometry>
     </ResourceDictionary>
   </Application.Resources>
 

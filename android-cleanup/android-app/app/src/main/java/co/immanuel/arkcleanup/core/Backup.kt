@@ -9,6 +9,12 @@
  * Make room removes an original only after looking at its copy on the drive again. Bring everything back needs only the
  * drive: it reads each device folder's index and copies the files back, checked by SHA-256, never over anything.
  *
+ * The third round (SPEC.md "A backup a family can live with"): status() opens with one plain answer to "is everything
+ * safe?"; a run that reached the drive ends by reading a few copies back (Check my backup), leaving this phone's status
+ * file for the others, noting everyone who backs up to the drive, and making sure the drive has its Read me. None of
+ * that removes an original, deletes anything on the drive or follows a link, and what a file on the drive says (the
+ * index, a status file) is shown or compared, never obeyed.
+ *
  * Pure Kotlin: the JVM tests run all of it against a temp folder. The phone supplies the conditions (charger, battery,
  * Wi-Fi), the destinations and the schedule (data/BackupWork.kt).
  */
@@ -20,8 +26,21 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.Locale
 import java.util.UUID
+import kotlin.concurrent.thread
 
 // ------------------------------------------------------------------------------------------------ backup.json
 
@@ -61,6 +80,41 @@ class BackupSettings(val o: JSONObject) {
     var wait: String get() = o.optString("wait", ""); set(v) { o.put("wait", v) }
     var safe: Int get() = o.optInt("safe", 0); set(v) { o.put("safe", v) }
     var waiting: Int get() = o.optInt("waiting", 0); set(v) { o.put("waiting", v) }
+
+    // The third round. A backup.json from before has none of these: they read as zeros and no names, and so does
+    // anything in their place that is not a whole number of 0 or more.
+    private fun wholeOf(k: String): Long = MoveCore.whole(o.opt(k))?.takeIf { it >= 0 } ?: 0
+    private fun texts(k: String): List<String> = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } } ?: emptyList()
+    /** When the backup was turned on or given another drive (seconds since 1970; 0: not known). "Not backed up for {n} days" counts from the later of this and lastOk. */
+    var since: Long get() = wholeOf("since"); set(v) { o.put("since", v) }
+    /** When copies were last read back from the drive (Check my backup). */
+    var checkedAt: Long get() = wholeOf("checkedAt"); set(v) { o.put("checkedAt", v) }
+    /** Copies a check found wrong and whose originals were still good (they are copied again), since the person last pressed OK. */
+    var damaged: Int get() = wholeOf("damaged").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(); set(v) { o.put("damaged", v) }
+    /** Copies a check found wrong with no good original left, since the person last pressed OK. */
+    var lost: Int get() = wholeOf("lost").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(); set(v) { o.put("lost", v) }
+    /** Up to three file names of lost copies, the newest first, for the sentence. They come from the drive's index: text to show, nothing more. */
+    var lostNames: List<String> get() = texts("lostNames").take(3); set(v) { o.put("lostNames", JSONArray(v.take(3))) }
+    /**
+     * Files the last run that tried every file it picked could not copy for a reason of their own (MoveCore.cannotWhy:
+     * too big for the drive's format, or not allowed to be read). They do not make a run a failed one.
+     */
+    var cannot: Int get() = wholeOf("cannot").coerceAtMost(Int.MAX_VALUE.toLong()).toInt(); set(v) { o.put("cannot", v) }
+    /** MoveCore.cannotWhy's code when every one of them has the same: "fat32" or "denied"; "" otherwise. */
+    var cannotWhy: String get() = (o.opt("cannotWhy") as? String)?.takeIf { it == "fat32" || it == "denied" } ?: ""; set(v) { o.put("cannotWhy", v) }
+    /** Up to three of their file names, for the sentence: text to show, nothing more. */
+    var cannotNames: List<String> get() = texts("cannotNames").take(3); set(v) { o.put("cannotNames", JSONArray(v.take(3))) }
+    /** Android: when the person was last reminded that the backup needs them (seconds since 1970). */
+    var nudged: Long get() = wholeOf("nudged"); set(v) { o.put("nudged", v) }
+    /**
+     * Android: copies (their `remote`) that an automatic check could not read to the end within one turn. A turn lasts a
+     * few minutes, so such a copy would otherwise be first in line every day and keep every other copy from its check.
+     * They are left to Check my backup from the screen, which has no such limit. Only ever compared with the index's
+     * own names; never a path. Not in SPEC.md: it changes neither what a check says nor when checkedAt is set.
+     */
+    var checkLater: List<String> get() = texts("checkLater").take(CHECK_LATER_MAX); set(v) { o.put("checkLater", JSONArray(v.take(CHECK_LATER_MAX))) }
+
+    private companion object { const val CHECK_LATER_MAX = 20 }
 }
 
 class BackupStore(private val file: File, private val defaultFolders: () -> List<String>) {
@@ -68,7 +122,10 @@ class BackupStore(private val file: File, private val defaultFolders: () -> List
         val o = readJson(file) ?: JSONObject()
         if (!o.has("v")) o.put("v", 1)
         for ((k, d) in listOf("on" to false, "driveId" to "", "kinds" to "memories", "onBattery" to false, "onMetered" to false, "room" to "never",
-            "lastTry" to 0, "lastOk" to 0, "failures" to 0, "wait" to "", "safe" to 0, "waiting" to 0)) if (!o.has(k)) o.put(k, d)
+            "lastTry" to 0, "lastOk" to 0, "failures" to 0, "wait" to "", "safe" to 0, "waiting" to 0,
+            "since" to 0, "checkedAt" to 0, "damaged" to 0, "lost" to 0, "cannot" to 0, "cannotWhy" to "")) if (!o.has(k)) o.put(k, d)
+        if (o.optJSONArray("lostNames") == null) o.put("lostNames", JSONArray())
+        if (o.optJSONArray("cannotNames") == null) o.put("cannotNames", JSONArray())
         if (o.optJSONArray("folders") == null) o.put("folders", JSONArray(defaultFolders()))
         return BackupSettings(o)
     }
@@ -102,12 +159,114 @@ class Turn(
 
 class RoomResult(val freed: Long, val count: Int)
 
+/** What Check my backup found (SPEC.md "Check my backup"). */
+class CheckFound(
+    /** Copies that were judged: read back (or, in a cloud, asked about) and found right or wrong. */
+    val checked: Int = 0,
+    /** Wrong, with the original still on this phone: put aside to be copied again, or (no longer backed up) marked. Nothing is lost. */
+    val damaged: Int = 0,
+    /** Wrong, with the original gone: marked in the index and left where they are. */
+    val lost: Int = 0,
+    /** The file names of the lost ones. Text from the drive's index: show as text. */
+    val names: List<String> = emptyList(),
+    /** MoveCore.checkText of the above, for the screen. "" when the check could not be done. */
+    val text: String = "",
+    /** Why the check could not be done ("" when it was): the screen says "Could not check your backup: {error}." */
+    val error: String = "",
+    /** Copies it picked but could not look at just now (a read the drive refused, an original that could not be told): they come first again next time. */
+    val skipped: Int = 0,
+    /** It went through everything it picked: only such a check is dated (checkedAt). */
+    val complete: Boolean = false,
+    /** The drive went away while it was read (or another drive answered in its place): nothing was judged after that. */
+    val gone: Boolean = false,
+)
+
+/** One row of Everyone on {drive}: what is known of a device folder, and the line to show (as text, never as markup). */
+class FamilyShown(val row: MoveCore.FamilyRow, val line: String)
+
 /** What the backup screen shows. */
 class BackupStatus(
+    /** A backup turn is copying right now: "Backing up: {done} of {total}". */
     val running: Boolean, val done: Int, val total: Int, val wait: String, val safe: Int, val waiting: Int, val lastOk: Long,
     /** Making room: {roomDone} of {roomTotal}. */
     val rooming: Boolean = false, val roomDone: Int = 0, val roomTotal: Int = 0,
-)
+
+    // -- the third round (SPEC.md "A backup a family can live with")
+    val on: Boolean = false,
+    /** The backup's drive, when ARK Cleanup still knows it. */
+    val drive: DriveRec? = null,
+    /** A backup turn, Make room or a check is at work in this app now: the answer's button is not for pressing. */
+    val busy: Boolean = false,
+    /** The answer the screen and the card open with: MoveCore.backupHealth's code and MoveCore.healthWords' words ("" where there is none). */
+    val health: String = "off", val headline: String = "", val sentence: String = "", val button: String = "",
+    /** MoveCore.healthDays: whole days since a backup last finished (or since it was turned on). */
+    val days: Long = 0,
+    /** The line the running job shows ("Backing up: 3 of 40", "Making room: 2 of 9", "Checking: 12 of 50"); "" when none runs or it has not counted yet. */
+    val progress: String = "",
+    /** Everyone on {drive}, this phone first, as the last run that reached the drive found them. Empty: hide the part. */
+    val family: List<FamilyShown> = emptyList(),
+    /** "Everyone on {drive}". */
+    val familyTitle: String = "",
+    /** When that was (seconds since 1970; 0: never). */
+    val familyAt: Long = 0,
+    /** Under the list: "As of {when}." and, with no other device there, the line that says others can join. */
+    val familyNote: String = "",
+    /** Room on the drive: its text goes under Where ("" for no line), as a caution when tight. */
+    val runway: MoveCore.Runway = MoveCore.Runway(-1, false, ""),
+    /** The kinds hint applies: only photos and videos are copied, and a ticked folder is not one for photos. */
+    val mixed: Boolean = false,
+    /** Check my backup is reading copies back now: "Checking: {checkDone} of {checkTotal}". */
+    val checking: Boolean = false, val checkDone: Int = 0, val checkTotal: Int = 0,
+    /** What the last Check my backup from the screen found; null before the first, and while one runs. */
+    val checked: CheckFound? = null,
+    /** When copies were last read back (seconds since 1970), by hand or by itself. */
+    val checkedAt: Long = 0,
+    /**
+     * The one line under the buttons about the check: its result (MoveCore.checkText), or why it could not be done, or
+     * "Last checked {when}."; "" while a check runs (the answer shows its progress) and when there is nothing to say.
+     */
+    val checkLine: String = "",
+    /** That line reports trouble (damaged copies, or a check that could not be done). */
+    val checkBad: Boolean = false,
+    val since: Long = 0, val damaged: Int = 0, val lost: Int = 0,
+    /** Files the last full run could not copy for a reason of their own (BackupSettings.cannot). */
+    val cannot: Int = 0,
+) {
+    /** The answer is one a reminder is for (late, act or damaged). When it no longer is, the reminder is taken down. */
+    val needsPerson: Boolean get() = health == "late" || health == "act" || health == "damaged"
+}
+
+/** A time as the drive's files write it ("2026-12-15T07:42:00Z"); "" for none. */
+fun isoOf(seconds: Long): String {
+    if (seconds == 0L) return ""
+    val t = try { LocalDateTime.ofEpochSecond(seconds, 0, ZoneOffset.UTC) } catch (e: DateTimeException) { return "" }
+    return String.format(Locale.ROOT, "%04d-%02d-%02dT%02d:%02d:%02dZ", t.year, t.monthValue, t.dayOfMonth, t.hour, t.minute, t.second)
+}
+
+private val MONTHS = arrayOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+/**
+ * How the screen says when something happened ({when} in SPEC.md): "today at 7:42", "yesterday at 21:10", "on 12
+ * December" (with the year when it is not this one). "" for never. `zone` is the phone's time zone and `hour24` its
+ * own 12- or 24-hour setting (android.text.format.DateFormat.is24HourFormat): "7:42" and "19:42", or "7:42 AM" and
+ * "7:42 PM". The month is always the English name, and nothing here depends on the default Locale.
+ */
+fun saidWhen(thenS: Long, nowS: Long, zone: ZoneId, hour24: Boolean): String {
+    if (thenS == 0L) return ""
+    try {
+        val then = Instant.ofEpochSecond(thenS).atZone(zone)
+        val now = Instant.ofEpochSecond(nowS).atZone(zone)
+        val clock = if (hour24) String.format(Locale.ROOT, "%d:%02d", then.hour, then.minute)
+            else String.format(Locale.ROOT, "%d:%02d %s", if (then.hour % 12 == 0) 12 else then.hour % 12, then.minute, if (then.hour < 12) "AM" else "PM")
+        if (then.toLocalDate() == now.toLocalDate()) return "today at $clock"
+        // As the Mac reference has it: the day that 24 hours ago fell on.
+        if (then.toLocalDate() == Instant.ofEpochSecond(nowS - MoveCore.DAY_S).atZone(zone).toLocalDate()) return "yesterday at $clock"
+        val day = "on ${then.dayOfMonth} ${MONTHS[then.monthValue - 1]}"
+        return if (then.year == now.year) day else "$day ${then.year}"
+    } catch (e: DateTimeException) {
+        return ""
+    }
+}
 
 // ------------------------------------------------------------------------------------------------ back up by itself
 
@@ -133,14 +292,25 @@ class Backup(
     /** Tells the phone's media index that a file is gone. */
     private val onRemoved: (String) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
-    defaultFolders: () -> List<String> = { emptyList() },
+    private val defaultFolders: () -> List<String> = { emptyList() },
     saveEveryMs: Long = 2000,
     /** Files per journal: a journal is rewritten every two seconds, so it stays small however many photos wait. */
     private val batch: Int = 100,
+    /** The phone's time zone and its 12- or 24-hour setting, for {when} (saidWhen). */
+    private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    private val hour24: () -> Boolean = { true },
+    /**
+     * A turn lasts a few minutes. An automatic check that read one copy for this long and was still cut by the end of
+     * its turn leaves that copy to Check my backup from the screen (BackupSettings.checkLater), so it does not stand
+     * in the way of every other copy, day after day.
+     */
+    private val fairGoMs: Long = 60_000,
 ) {
     val store = BackupStore(File(dir, "backup.json"), defaultFolders)
     /** This device's index as the last turn left it, kept on the phone so Make room now can say what it would free. */
     private val cache = File(dir, "backup-index.json")
+    /** Everyone on the drive as the last run that reached it found them, with the drive's free room (SPEC.md "After the copying" 3). Only ever shown. */
+    private val familyFile = File(dir, "family.json")
     private val lock = Object()
     @Volatile private var running = false
     @Volatile private var takeover = false
@@ -156,6 +326,13 @@ class Backup(
     @Volatile private var roomTotal = 0
     /** What the last Make room freed (by itself or now), for the screen to say once. */
     @Volatile var lastRoom: RoomResult? = null
+    @Volatile private var checking = false
+    @Volatile private var checkDone = 0
+    @Volatile private var checkTotal = 0
+    @Volatile private var checkThread: Thread? = null
+    /** What the last Check my backup from the screen found; null before the first, and while one runs. */
+    @Volatile var lastCheck: CheckFound? = null
+        private set
 
     val mover = Mover(dir, sources, makeDest, battery = battery, hot = hot, saveEveryMs = saveEveryMs, mode = "backup", sharedDrives = drives, sharedMoved = moved, yieldNow = ::mustYield)
 
@@ -211,13 +388,30 @@ class Backup(
     fun configure(change: (BackupSettings) -> Unit): Boolean {
         val before = store.load()
         val after = store.change(change)
-        val first = after.on && after.driveId.isNotEmpty() && (!before.on || before.driveId != after.driveId)
-        if (first) {
-            store.change { it.lastTry = 0; it.failures = 0; it.wait = "" }
-            store.change { it.wait = look() }
+        val nowS = now() / 1000
+        val another = before.driveId != after.driveId
+        val turnedOn = after.on && !before.on
+        if (another) {
+            // Another drive (or none): what was known belonged to the old one. "Not backed up for N days" counts from here.
+            store.change {
+                it.lastTry = 0; it.lastOk = 0; it.failures = 0; it.wait = ""; it.safe = 0; it.waiting = 0
+                it.since = nowS; it.checkedAt = 0; it.damaged = 0; it.lost = 0; it.lostNames = emptyList(); it.checkLater = emptyList()
+                it.cannot = 0; it.cannotWhy = ""; it.cannotNames = emptyList()
+            }
+            cache.delete()          // the old drive's index, as this phone remembered it
+        } else if (turnedOn) {
+            store.change { it.lastTry = 0; it.failures = 0; it.wait = ""; it.since = nowS }
         }
+        val first = after.on && after.driveId.isNotEmpty() && (turnedOn || another)
+        if (first) store.change { it.wait = look() }
         return first
     }
+
+    /**
+     * The person pressed OK on the damaged notice (SPEC.md "The answer's buttons"): the counts and the names are
+     * cleared. Nothing on the drive changes: a copy marked damaged in the index stays marked.
+     */
+    fun acknowledge() { store.change { it.damaged = 0; it.lost = 0; it.lostNames = emptyList() } }
 
     // -------------------------------------------------------------------------------------------- folders of your own
 
@@ -300,12 +494,94 @@ class Backup(
         return used
     }
 
+    /**
+     * Everything the backup screen and the card on the first screen show (SPEC.md "The screen in every app"). It reads
+     * only what is on the phone (backup.json, the remembered drives, family.json): the drive is not touched.
+     */
     fun status(): BackupStatus {
         val s = store.load()
         val j = mover.job
-        val live = running && j != null
-        return BackupStatus(live, if (live) doneNow + j!!.files.count { it.state == "done" } else 0, if (live) totalNow else 0, s.wait, s.safe, s.waiting, s.lastOk,
-            rooming, roomDone, roomTotal)
+        val busy = running
+        val live = busy && j != null
+        val done = if (live) doneNow + j!!.files.count { it.state == "done" } else 0
+        val total = if (live) totalNow else 0
+        val rec = drives.get(s.driveId)
+        val label = rec?.label ?: ""
+        val nowS = now() / 1000
+        val tz = try { zone() } catch (e: Exception) { ZoneOffset.UTC }
+        val h24 = try { hour24() } catch (e: Exception) { true }
+        val isChecking = checking
+        val isRooming = rooming
+        val progress = when {
+            !busy -> ""
+            isChecking -> if (checkTotal > 0) "Checking: $checkDone of $checkTotal" else ""
+            isRooming -> if (roomTotal > 0) "Making room: $roomDone of $roomTotal" else ""
+            live && total > 0 -> "Backing up: $done of $total"
+            else -> ""
+        }
+        // The one plain answer (SPEC.md "Is everything safe?"), in MoveCore's words.
+        val code = MoveCore.backupHealth(MoveCore.Health(s.on, rec != null, busy, nowS, s.lastOk, s.since, s.waiting.toLong(), s.wait, s.damaged.toLong(), s.lost.toLong(),
+            s.cannot.toLong()))
+        val days = MoveCore.healthDays(nowS, s.lastOk, s.since)
+        val words = MoveCore.healthWords(code, MoveCore.Facts(DEVICE_WORD, label, days, s.waiting.toLong(), s.safe.toLong(), saidWhen(s.lastOk, nowS, tz, h24),
+            MoveCore.autoText(s.wait, label.ifEmpty { "the drive" }), s.wait, if (isChecking) "check" else if (isRooming) "room" else "backup", progress,
+            s.damaged.toLong(), s.lost.toLong(), s.lostNames, s.cannot.toLong(), s.cannotWhy, s.cannotNames))
+
+        // Everyone on the drive, and the room that is left: what the last run that reached this drive noted.
+        var family = emptyList<FamilyShown>()
+        var familyAt = 0L
+        var runway = MoveCore.runway(-1, 0)
+        val note = if (rec != null) readJson(familyFile) else null
+        val list = note?.optJSONArray("folders")
+        if (rec != null && note != null && list != null && note.opt("driveId") == rec.id) {
+            val folders = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.mapNotNull { f -> (f.opt("folder") as? String)?.let { MoveCore.FamilyFolder(it, f.optJSONObject("status")) } }
+            val rows = MoveCore.familyRows(folders.take(MoveCore.FAMILY_MAX), MoveCore.deviceFolder(device()), nowS)
+            family = rows.map { FamilyShown(it, MoveCore.familyLine(it, DEVICE_WORD, if (it.bytes >= 0) human(it.bytes) else "", saidWhen(it.lastOk, nowS, tz, h24))) }
+            familyAt = MoveCore.whole(note.opt("at"))?.takeIf { it > 0 } ?: 0
+            runway = MoveCore.runway(MoveCore.whole(note.opt("free")) ?: -1, rows.filter { it.recent > 0 }.sumOf { it.recent }, label)
+        }
+        val familyWhen = MoveCore.asOf(saidWhen(familyAt, nowS, tz, h24))
+        val named = label.ifEmpty { "the drive" }
+        val notes = ArrayList<String>()
+        if (familyWhen.isNotEmpty()) notes.add("As of $familyWhen.")
+        if (family.size == 1 && family[0].row.own) notes.add("Other phones and computers at home can back up to $named too. Each gets its own folder and shows up here.")
+
+        // "Photos and videos" with a ticked folder that is neither a default folder nor inside one: its documents are not being copied.
+        val media = try { defaultFolders() } catch (e: Exception) { emptyList() }.map { OwnFolders.norm(it) }
+        val mixed = s.kinds == "memories" && s.folders.any { f -> val p = OwnFolders.norm(f); media.none { m -> p == m || p.startsWith(m.trimEnd('/') + "/") } }
+
+        val found = lastCheck
+        val checkedWhen = saidWhen(s.checkedAt, nowS, tz, h24)
+        val checkLine = when {
+            isChecking -> ""
+            found != null && found.error.isNotEmpty() -> "Could not check your backup: ${found.error}."
+            found != null && found.text.isNotEmpty() -> found.text
+            checkedWhen.isNotEmpty() -> "Last checked $checkedWhen."
+            else -> ""
+        }
+        val checkBad = !isChecking && found != null && (found.error.isNotEmpty() || found.damaged + found.lost > 0)
+        return BackupStatus(live, done, total, s.wait, s.safe, s.waiting, s.lastOk, isRooming, roomDone, roomTotal,
+            on = s.on, drive = rec, busy = busy, health = code, headline = words.headline, sentence = words.sentence, button = words.button, days = days,
+            progress = progress, family = family, familyTitle = if (family.isEmpty()) "" else "Everyone on $named", familyAt = familyAt, familyNote = notes.joinToString(" "),
+            runway = runway, mixed = mixed, checking = isChecking, checkDone = checkDone, checkTotal = checkTotal, checked = found, checkedAt = s.checkedAt,
+            checkLine = checkLine, checkBad = checkBad, since = s.since, damaged = s.damaged, lost = s.lost, cannot = s.cannot)
+    }
+
+    /**
+     * Android's reminder (SPEC.md "A reminder"). When the answer is one that needs the person (late, act or damaged)
+     * and no reminder was shown in the last NUDGE_DAYS days, this returns the answer to show (title: its headline,
+     * text: its sentence; a tap opens the backup screen) and notes the time, so the next is at least a week away.
+     * Null: nothing to show now. Call it only when a notification can be shown, after every backup turn and at the
+     * daily visit. Like status(), it reads only what is on the phone.
+     */
+    fun reminderDue(): BackupStatus? {
+        synchronized(store) {
+            val st = status()
+            val nowS = now() / 1000
+            if (!MoveCore.nudgeDue(nowS, store.load().nudged, st.health)) return null
+            store.change { it.nudged = nowS }
+            return st
+        }
     }
 
     /**
@@ -357,6 +633,13 @@ class Backup(
         var waiting = 0
         var room = RoomResult(0, 0)
         var idx: JSONObject? = null
+        // SPEC.md "A run" step 8. Of the files that ended without a copy: one that cannot be backed up for a reason of
+        // its own (MoveCore.cannotWhy: too big for FAT32, not allowed to be read) is said in `cannot` and is no failure,
+        // or "Not backed up for 8 days" would soon stand over a backup that copies everything else; one that is gone is
+        // nothing to do; one that changed while it was copied waits for the next turn; any other failed.
+        val lasting = ArrayList<MoveFile>()
+        var stays = 0                                   // failed or changed: still waiting
+        var tried = false                               // every file picked was tried: nothing stopped the turn
         try {
             dest.connect()
             if (DriveCheck.readMarker(dest) != drive.id) return waits("wait_drive", failed = true)   // another drive at that place
@@ -366,8 +649,8 @@ class Backup(
             while (true) {
                 if (mover.job == null) {
                     val pick = pick(s, idx, dev, dest).filter { it.source !in bad }
-                    waiting = pick.size
-                    if (pick.isEmpty()) break
+                    waiting = pick.size + stays
+                    if (pick.isEmpty()) { tried = true; break }
                     mover.beginBackup(drive, dev, pick.take(batch))
                 } else waiting = maxOf(waiting, mover.job!!.files.count { it.state != "done" })
                 val j = mover.job!!
@@ -383,7 +666,15 @@ class Backup(
                     if (code == "failed") { code = ""; mover.dropJob() }
                     break
                 }
-                for (f in j.files) if (f.state != "done") { bad.add(f.source); if (f.state == "failed") failed = true }
+                for (f in j.files) if (f.state != "done") {
+                    bad.add(f.source)
+                    when {
+                        MoveCore.cannotWhy(f.reason).isNotEmpty() -> lasting.add(f)
+                        f.reason == Reasons.GONE -> {}
+                        f.reason == Reasons.CHANGED -> stays++
+                        else -> { stays++; failed = true }
+                    }
+                }
                 doneNow += done
                 mover.dropJob()
             }
@@ -392,6 +683,9 @@ class Backup(
                 room = makeRoom(dest, idx, dev, drive, s, s.room, untilMs) { mustYield() }
                 if (room.count > 0) lastRoom = room
             }
+            // SPEC.md step 7, "After the copying": only a run that reached the drive and that nothing stopped. Failed files do not matter.
+            if (code.isEmpty() && mover.job == null && !takeover && !halted && mono() < untilMs)
+                afterRun(dest, idx, dev, drive, s, nowS, lastOk = if (failed) s.lastOk else nowS, readBack = !manual, untilMs = untilMs)
         } catch (e: SignIn) {
             code = "sign_in"
         } catch (e: MoveError) {      // gone, not at home any more, a certificate that changed: all "Waiting for {drive}."
@@ -399,14 +693,15 @@ class Backup(
         } catch (e: IOException) {
             code = "wait_drive"; failed = true
         } finally {
-            if (idx != null) try { writeJson(cache, idx) } catch (e: Exception) { }
+            remember(idx, drive)
             try { dest.close() } catch (e: Exception) { }
         }
         val cut = code.isEmpty() && mover.job != null          // the time was up, or the turn made way
         if (cut && takeover) code = "busy"
         else if (cut && halted) code = if (manual) "" else may(drive, s)       // the schedule ended the turn: say why, if there is a why
         else if (cut && mayNow.isNotEmpty()) code = mayNow
-        val safe = idx?.entries()?.size
+        // Safe: the copies the drive's index holds, less those Check my backup marked damaged (no copy at all).
+        val safe = idx?.entries()?.count { !MoveCore.isDamaged(it) }
         val left = if (cut) maxOf(waiting, 1) else waiting
         store.change {
             it.lastTry = nowS
@@ -414,13 +709,18 @@ class Backup(
             it.wait = code
             if (safe != null) it.safe = safe
             it.waiting = left
+            // Only a turn that tried every file it picked says which cannot be backed up; one cut short leaves that as it was.
+            if (tried) {
+                val whys = lasting.map { f -> MoveCore.cannotWhy(f.reason) }.toSet()
+                it.cannot = lasting.size; it.cannotWhy = whys.singleOrNull() ?: ""; it.cannotNames = lasting.take(3).map { f -> f.name.ifEmpty { f.source.substringAfterLast('/') } }
+            }
         }
         return Turn(code, copied, more = cut && code.isEmpty() && !failed, room = room)
     }
 
-    /** The files that still need a copy, newest first (backup_pick), as the journal wants them. */
+    /** The files that still need a copy, newest first (backup_pick), as the journal wants them. An entry marked damaged is no copy. */
     private fun pick(s: BackupSettings, idx: JSONObject, dev: String, dest: Dest): List<MoveFile> {
-        val held = idx.entries().mapTo(HashSet()) { MoveCore.Held(it.stringOrNull("source"), it.longOrNull("size"), it.longOrNull("mtime")) }
+        val held = idx.entries().mapTo(HashSet()) { MoveCore.Held(it.stringOrNull("source"), it.longOrNull("size"), it.longOrNull("mtime"), MoveCore.isDamaged(it)) }
         val own = (dest as? FolderDest)?.let { try { File(it.root, MoveCore.ROOT).canonicalPath } catch (e: IOException) { null } }
         val locals = LinkedHashMap<String, MoveCore.Local>()
         fun walk(d: File, depth: Int) {
@@ -439,6 +739,415 @@ class Backup(
             // A file in a ticked folder of the person's own goes to that folder's target (SPEC.md "relative").
             MoveFile(fileId(l.source), "", l.source, l.name, l.size, l.mtime, MoveCore.remotePath(dev, OwnFolders.relativeIn(l.source, s) ?: relative(l.source)))
         }
+    }
+
+    // -------------------------------------------------------------------------------------------- after the copying
+
+    /**
+     * What a run that reached the drive does once the copying is done (SPEC.md "After the copying"), in this order:
+     * it reads a few copies back when a check is due, leaves this phone's status for the others who back up to the
+     * drive, notes who they are and how much room is left, and makes sure the drive explains itself. Each step is on its
+     * own: whatever goes wrong in one is ignored, does not stop the next, and is simply tried again by the next run.
+     * When the drive goes away while copies are read back, the rest wait for the next run. It makes way at once for a
+     * move the person starts, and when the schedule ends the turn.
+     */
+    private fun afterRun(dest: Dest, idx: JSONObject, dev: String, drive: DriveRec, s: BackupSettings, nowS: Long, lastOk: Long, readBack: Boolean, untilMs: Long) {
+        // 1. A few copies are read back: not after Back up now, and at most once in CHECK_EVERY (or the clock went backwards).
+        if (readBack && (nowS < s.checkedAt || nowS - s.checkedAt >= MoveCore.CHECK_EVERY)) {
+            checkDone = 0; checkTotal = 0
+            checking = true                     // the answer says "Checking your backup" meanwhile
+            // The time of the check itself, not of the run's start: a copy this run made a second later is fresh too.
+            val checkS = maxOf(nowS, now() / 1000)
+            val found = try {
+                checkCopies(dest, idx, dev, drive, checkS, MoveCore.CHECK_FILES, MoveCore.CHECK_BYTES, byItself = true, untilMs = untilMs) { mustYield() }
+            } catch (e: Exception) {
+                CheckFound()
+            } finally {
+                checking = false
+                checkDone = 0; checkTotal = 0
+            }
+            if (found.gone) return              // the drive went away while it was read: nothing more to do there now
+        }
+        if (takeover || halted) return
+        // 2. This phone's status file, from the index as the check left it: written only when it says something new, or
+        //    once a day, so an idle run leaves the drive untouched.
+        val own = MoveCore.deviceFolder(dev)
+        val totals = MoveCore.indexTotals(idx.entries(), nowS * 1000)
+        val mine = JSONObject().put("app", "ARK Cleanup").put("v", 1).put("device", dev).put("system", SYSTEM).put("files", totals.files)
+            .put("bytes", totals.bytes).put("recent", totals.recent).put("lastOk", isoOf(lastOk)).put("written", isoOf(nowS))
+        try {
+            val old = readStatus(dest, own)
+            if (old == null || old.opt("device") != dev || old.opt("system") != SYSTEM || MoveCore.count(old.opt("files")) != totals.files ||
+                MoveCore.count(old.opt("bytes")) != totals.bytes || MoveCore.isoSeconds(isoOf(lastOk)) - MoveCore.isoSeconds(old.opt("lastOk")) >= MoveCore.DAY_S) {
+                dest.makedirs(MoveCore.ROOT + "/" + own)
+                dest.writeText(MoveCore.ROOT + "/" + own + "/" + MoveCore.STATUS, jsonText(mine))
+            }
+        } catch (e: Exception) { /* never the run's problem */ }
+        // 3. Everyone on the drive, only while it is still the backup's drive: this phone first, then at most FAMILY_MAX - 1
+        //    others in the order the screen lists them, each one's status file kept on the phone with the drive's free room.
+        try {
+            if (DriveCheck.readMarker(dest) == drive.id) {
+                val others = dest.listDirs(MoveCore.ROOT).filter { folderName(it) && it != own }.sortedWith(MoveCore.folderOrder).take(MoveCore.FAMILY_MAX - 1)
+                val folders = JSONArray().put(JSONObject().put("folder", own).put("status", shownOf(mine)))
+                for (n in others) {
+                    if (takeover || halted) return
+                    folders.put(JSONObject().put("folder", n).put("status", shownOf(readStatus(dest, n)) ?: JSONObject.NULL))
+                }
+                writeJson(familyFile, JSONObject().put("v", 1).put("driveId", drive.id).put("at", nowS).put("free", dest.free()).put("folders", folders))
+            }
+        } catch (e: Exception) { /* never the run's problem */ }
+        // 4. The drive explains itself (MoveCore.readmeDue).
+        try { ensureReadme(dest) } catch (e: Exception) { /* never the run's problem */ }
+    }
+
+    /** A device folder's name as the drive listed it: one name, not hidden, and nothing that could be read as a path. */
+    private fun folderName(n: String): Boolean = n.isNotEmpty() && !n.startsWith(".") && n.none { it == '/' || it == '\\' || it == '\u0000' }
+
+    /** What MoveCore.familyRows looks at in a status file, and nothing else of it: that is all the phone keeps. */
+    private fun shownOf(st: JSONObject?): JSONObject? {
+        if (st == null) return null
+        val out = JSONObject()
+        for (k in STATUS_KEYS) st.opt(k)?.let { v -> try { out.put(k, v) } catch (e: org.json.JSONException) { } }
+        return out
+    }
+
+    /**
+     * A device's status file from the drive, when it is small enough to be one (at most STATUS_MAX_BYTES) and holds a
+     * JSON object; null otherwise. It is a file on a drive, which anyone who can write to the drive can write: what it
+     * says is shown (through MoveCore.familyRows) and never acted on. A drive that has gone is the caller's to know.
+     */
+    private fun readStatus(dest: Dest, folder: String): JSONObject? {
+        val rel = MoveCore.ROOT + "/" + folder + "/" + MoveCore.STATUS
+        return try {
+            val size = dest.size(rel)
+            if (size <= 0 || size > MoveCore.STATUS_MAX_BYTES) return null
+            val text = readSmall(dest, rel, MoveCore.STATUS_MAX_BYTES) ?: return null
+            if (nestedDeep(text)) null else JSONObject(text)
+        } catch (e: DriveGone) { throw e } catch (e: SignIn) { throw e }
+        catch (e: IOException) { null } catch (e: org.json.JSONException) { null } catch (e: StackOverflowError) { null }
+    }
+
+    /** A status file is flat. Text with brackets nested deeper than this is not one, and is not handed to the JSON reader (which reads nested text by calling itself). */
+    private fun nestedDeep(text: String, max: Int = 16): Boolean {
+        var depth = 0
+        var quoted = false
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (quoted) { if (c == '\\') i++ else if (c == '"') quoted = false }
+            else if (c == '"') quoted = true
+            else if (c == '{' || c == '[') { if (++depth > max) return true }
+            else if (c == '}' || c == ']') depth--
+            i++
+        }
+        return false
+    }
+
+    // -------------------------------------------------------------------------------------------- check my backup
+
+    private enum class CopyState { INTACT, DAMAGED, SKIP }
+    private class CheckStop : RuntimeException()
+
+    private fun dropEntry(idx: JSONObject, e: JSONObject) {
+        val files = idx.getJSONArray("files")
+        for (k in 0 until files.length()) if (files.opt(k) === e) { files.remove(k); return }
+    }
+
+    /**
+     * One copy on the drive against what the index recorded when it was made: its length, then its SHA-256 read back
+     * whole. Only a file counts as a copy: a folder in its place is none (a destination answers -1 for its size).
+     * DAMAGED only when two looks in a row disagree with the record and the drive still answers with the marker of the
+     * backup's drive: a drive that went away, or another drive in its place, shows no copies at all, so DriveGone is
+     * thrown and nothing is called damaged. SKIP: it cannot be looked at just now (a read the drive refused); it stays
+     * unjudged and comes first again next time. A cloud signed in from the phone is asked what it holds and nothing is
+     * downloaded: the copy is right when the cloud still has a file there with the recorded size and, where the cloud
+     * gives a SHA-256 of the stored file, that hash. SignIn (the cloud wants a sign-in) is thrown as it is. CheckStop:
+     * `halt` said so, between looks or between the pieces of a file.
+     */
+    private fun copyState(dest: Dest, driveId: String, full: String, size: Long, sha: String, buf: ByteArray, halt: () -> Boolean): CopyState {
+        val cloud = dest.kind == "onedrive" || dest.kind == "dropbox"
+        for (look in 1..2) {
+            try {
+                if (halt()) throw CheckStop()
+                if (cloud) {
+                    val told = dest.remoteHash(full)
+                    val holds = told?.size ?: dest.size(full)
+                    if (holds == size && (told?.kind != "sha256" || told.value.equals(sha, ignoreCase = true))) return CopyState.INTACT
+                    continue
+                }
+                if (dest.size(full) != size) continue
+                val md = MessageDigest.getInstance("SHA-256")
+                var got = 0L
+                dest.read(full, 0).use { ins ->
+                    while (true) {
+                        if (halt()) throw CheckStop()
+                        val k = ins.readChunk(buf)
+                        if (k <= 0) break
+                        md.update(buf, 0, k)
+                        got += k
+                        if (got > size) break
+                    }
+                }
+                if (got == size && hexOf(md.digest()).equals(sha, ignoreCase = true)) return CopyState.INTACT
+            } catch (e: DriveGone) { throw e } catch (e: SignIn) { throw e } catch (e: IOException) { return CopyState.SKIP }
+        }
+        val marker = try { DriveCheck.readMarker(dest) } catch (e: IOException) { throw DriveGone(e) }
+        if (marker != driveId) throw DriveGone()
+        return CopyState.DAMAGED
+    }
+
+    /**
+     * Where the original of a damaged copy stands. "here": a file is at its place, so nothing is lost while the drive's
+     * copy is made again. "gone": nothing is there, in a place that is (the drive had the only copy; also when the
+     * index names no place, or the "copy" is the original itself). "unknown": it cannot be told just now (ARK Cleanup
+     * may not look there, the name is one no path can hold, or it was on a storage volume or in a folder of the
+     * person's own that is not there now): the copy is left for next time. It is only looked at, never read or opened,
+     * and a link is never followed.
+     */
+    private fun original(dest: Dest, full: String, e: JSONObject, s: BackupSettings): String {
+        val src = e.opt("source") as? String
+        if (src == null || !src.startsWith("/")) return "gone"
+        val st = try {
+            Files.readAttributes(File(src).toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (x: NoSuchFileException) {
+            return if (unplugged(src, s)) "unknown" else "gone"
+        } catch (x: AccessDeniedException) {
+            return "unknown"
+        } catch (x: FileSystemException) {      // a file where a folder of the path should be: nothing can be there
+            return if (x.reason?.contains("Not a directory") == true) { if (unplugged(src, s)) "unknown" else "gone" } else "unknown"
+        } catch (x: IOException) {
+            return "unknown"
+        } catch (x: RuntimeException) {         // InvalidPathException, SecurityException
+            return "unknown"
+        }
+        try {
+            if (dest.isOriginal(full, src)) return "gone"
+        } catch (x: IOException) { return "unknown" } catch (x: RuntimeException) { return "unknown" }
+        return if (st.isRegularFile) "here" else "gone"
+    }
+
+    /**
+     * Was this file on storage that is not there now: inside a folder of the person's own that is missing (an SD card
+     * or a USB stick that is out), or on a storage volume (`storage`/{volume}/...) that is not mounted?
+     */
+    internal fun unplugged(src: String, s: BackupSettings, storage: String = STORAGE): Boolean {
+        if (s.added.any { a -> val top = a.path.trimEnd('/'); (src == top || src.startsWith("$top/")) && !File(top).isDirectory }) return true
+        val top = storage.trimEnd('/')
+        if (top.isEmpty() || !src.startsWith("$top/")) return false
+        val volume = src.substring(top.length + 1).substringBefore('/')
+        return volume.isNotEmpty() && src.length > top.length + 1 + volume.length + 1 && !File("$top/$volume").isDirectory
+    }
+
+    /**
+     * Moves a copy that reads wrong out of the way, under MoveCore.damagedName (the first of 1 to 9 that is free), so
+     * the good copy the next backup makes can have its name. A rename, never a delete. A copy that is gone, or a drive
+     * that refuses, leaves things as they are (the new copy then becomes "name (2)").
+     */
+    private fun putAside(dest: Dest, full: String) {
+        val folder = full.substringBeforeLast('/')
+        val name = full.substringAfterLast('/')
+        try {
+            if (dest.size(full) < 0) return
+            for (n in 1..9) {
+                val aside = folder + "/" + MoveCore.damagedName(name, n)
+                if (dest.size(aside) < 0) { dest.rename(full, aside); return }
+            }
+        } catch (e: IOException) { /* it stays where it is */ }
+    }
+
+    /**
+     * Read copies back from the drive, those left alone longest first (MoveCore.checkCandidates, then checkPick; the
+     * entry a copy's name means is the first index entry naming it), and compare each with what the index recorded
+     * (SPEC.md "Check my backup").
+     *
+     * An intact copy gets "checked". A damaged one: when its original is here and is a file the backup copies today, the
+     * copy is put aside and leaves the index, so the next backup copies the original again (counted damaged); when its
+     * original is here but no longer backed up, the entry is marked "damaged" and stays (also counted damaged: nothing is
+     * lost); when its original is gone, the entry is marked "damaged" and the file is counted lost, by name. A marked
+     * entry no longer counts as a copy anywhere (MoveCore.isDamaged). When the original cannot be told, the copy is
+     * skipped, as are copies that cannot be read just now; they come first again next time. Nothing here removes an
+     * original or deletes anything on the drive.
+     *
+     * It stops between files, and between the pieces of a file, when `stop` says so or the turn's time is up; a copy it
+     * was reading then stays unjudged. When the drive goes away (or another drive answers in its place) it stops and
+     * says gone. Its findings are kept only while the backup still has this drive, and checkedAt moves on only when it
+     * went through everything it picked.
+     */
+    private fun checkCopies(dest: Dest, idx: JSONObject, dev: String, drive: DriveRec, nowS: Long, maxFiles: Int, maxBytes: Long, byItself: Boolean,
+                            untilMs: Long, stop: () -> Boolean): CheckFound {
+        val devdir = MoveCore.ROOT + "/" + MoveCore.deviceFolder(dev)
+        val s = store.load()
+        val avoid = driveRoot(dest, drive)
+        val all = idx.entries()
+        val first = HashMap<String, JSONObject>()
+        for (e in all) { val r = e.opt("remote"); if (r is String && r !in first) first[r] = e }
+        val cands = MoveCore.checkCandidates(all)
+        val sizes = cands.associate { it.id to it.size }
+        // Android: a copy an automatic check could not read to its end within a turn is left to the check from the screen.
+        val later = if (byItself) s.checkLater.toSet() else emptySet()
+        val pick = MoveCore.checkPick(cands.filter { it.id !in later }, nowS * 1000, maxFiles, maxBytes)
+        checkDone = 0; checkTotal = pick.size
+        val stamp = isoOf(nowS)
+        val indexRel = devdir + "/" + MoveCore.INDEX
+        val names = ArrayList<String>()
+        val judged = HashSet<String>()
+        val cut = ArrayList<String>()
+        val buf = ByteArray(MoveCore.CHUNK)
+        var checked = 0; var damaged = 0; var lost = 0; var skipped = 0; var dirty = 0
+        var stopped = false; var gone = false
+        var timeUp = false
+        val halt = { if (stop()) true else if (mono() >= untilMs) { timeUp = true; true } else false }
+        for (remote in pick) {
+            if (halt()) { stopped = true; break }
+            val e = first.getValue(remote)
+            val full = "$devdir/$remote"
+            val began = mono()
+            try {
+                val state = copyState(dest, drive.id, full, sizes.getValue(remote), e.optString("sha256"), buf, halt)
+                val where = if (state == CopyState.DAMAGED) original(dest, full, e, s) else ""
+                when {
+                    state == CopyState.SKIP || where == "unknown" -> skipped++
+                    state == CopyState.INTACT -> { e.put("checked", stamp); checked++; dirty++; judged.add(remote) }
+                    where == "here" && wouldBackUp(e.optString("source"), s, avoid) -> {
+                        putAside(dest, full)
+                        dropEntry(idx, e)
+                        checked++; damaged++; dirty++; judged.add(remote)
+                    }
+                    else -> {
+                        e.put("damaged", stamp)
+                        checked++; dirty++; judged.add(remote)
+                        if (where == "here") damaged++ else { lost++; names.add(remote.substringAfterLast('/')) }
+                    }
+                }
+            } catch (x: CheckStop) {
+                // Android: a turn is short. A copy that had a fair go and still could not be read to its end is left to the check by hand.
+                if (byItself && timeUp && mono() - began >= fairGoMs) cut.add(remote)
+                stopped = true
+            } catch (x: DriveGone) {
+                skipped++; stopped = true; gone = true
+            } catch (x: SignIn) {               // a cloud that wants a sign-in answers no more today: as gone
+                skipped++; stopped = true; gone = true
+            } catch (x: Exception) {            // one entry the index got wrong never stops the check
+                skipped++
+            } finally {
+                checkDone++
+            }
+            if (stopped) break
+            // SPEC.md: the index is rewritten every 20 judged copies and at the end.
+            if (dirty >= 20) { dest.writeText(indexRel, jsonText(idx, 1)); dirty = 0 }
+        }
+        if (dirty > 0) try { dest.writeText(indexRel, jsonText(idx, 1)) } catch (x: IOException) { /* what was found is still said; the copies are simply read again next time */ }
+        val complete = !stopped
+        store.change {
+            if (it.driveId != drive.id) return@change          // another drive (or none) now: these findings are not its own
+            if (damaged > 0 || lost > 0 || complete) {
+                it.damaged = it.damaged + damaged; it.lost = it.lost + lost; it.lostNames = names + it.lostNames
+                if (complete) it.checkedAt = nowS
+            }
+            val before = it.checkLater
+            if (cut.isNotEmpty() || before.any { r -> r in judged }) it.checkLater = (cut + before.filter { r -> r !in judged }).distinct()
+        }
+        return CheckFound(checked, damaged, lost, names, skipped = skipped, complete = complete, gone = gone)
+    }
+
+    /** Takes the drive for work started from the screen, as Make room now does. Throws when a move or the backup has it. */
+    private fun hold() {
+        if (moveBusy()) throw MoveError(MOVE_BUSY)
+        synchronized(lock) {
+            if (running) throw MoveError(BUSY)
+            running = true
+            takeover = false
+            halted = false
+        }
+    }
+
+    private fun release() {
+        auto = null
+        running = false
+        synchronized(lock) { lock.notifyAll() }
+    }
+
+    /**
+     * Runs [block] holding the drive, as Make room now does: Bring everything back from the screen, so no backup turn,
+     * check or Make room works on the drive meanwhile (the Mac holds its work lock for it). Throws the busy words
+     * (BUSY, MOVE_BUSY) when the backup or a move has the drive.
+     */
+    fun <T> holding(block: () -> T): T {
+        hold()
+        try { return block() } finally { release() }
+    }
+
+    private fun checkHeld(maxFiles: Int, maxBytes: Long): CheckFound {
+        val s = store.load()
+        val drive = drives.get(s.driveId) ?: throw MoveError("choose a drive first")
+        val dest = makeDest(drive)
+        var idx: JSONObject? = null
+        try {
+            dest.connect()
+            if (DriveCheck.readMarker(dest) != drive.id) throw DriveGone()
+            val dev = device()
+            idx = readIndex(dest, dev)
+            val f = checkCopies(dest, idx, dev, drive, now() / 1000, maxFiles, maxBytes, byItself = false, untilMs = Long.MAX_VALUE) { takeover || halted }
+            return CheckFound(f.checked, f.damaged, f.lost, f.names, MoveCore.checkText(f.checked.toLong(), (f.damaged + f.lost).toLong(), drive.label, f.skipped.toLong()),
+                skipped = f.skipped, complete = f.complete, gone = f.gone)
+        } finally {
+            remember(idx, drive)
+            try { dest.close() } catch (e: Exception) { }
+        }
+    }
+
+    /**
+     * Check my backup, as the person asked for it: a bigger helping than an automatic run takes. Works in the caller's
+     * thread and returns what it found, with the sentence that says so. Throws MoveError when the drive cannot be
+     * reached (SignIn: sign in again first) or ARK Cleanup is busy with a move or the backup.
+     */
+    fun checkNow(maxFiles: Int = MoveCore.CHECK_NOW_FILES, maxBytes: Long = MoveCore.CHECK_NOW_BYTES): CheckFound {
+        hold()
+        try { return checkHeld(maxFiles, maxBytes) } finally { release() }
+    }
+
+    /**
+     * Check my backup, from the screen: works in the background; status() shows how far it is ("Checking: {done} of
+     * {n}") and, afterwards, what it found (lastCheck, status().checkLine). Copies that were put aside are made again
+     * straight away, by a run like Back up now. False: nothing was started, because a move, the backup, Make room or
+     * another check is at work; unless it is a check of its own, the check line then says why ("Could not check your
+     * backup: ARK Cleanup is busy with the backup; try again in a moment."). `onDone` is called on the check's own
+     * thread when all of it has ended.
+     */
+    fun startCheck(onDone: (CheckFound) -> Unit = {}): Boolean {
+        try { hold() } catch (e: MoveError) {
+            if (checkThread?.isAlive != true) lastCheck = CheckFound(error = e.reason)
+            return false
+        }
+        lastCheck = null
+        checkDone = 0; checkTotal = 0
+        checking = true
+        checkThread = thread(isDaemon = true, name = "ark-cleanup-check") {
+            var found = CheckFound(error = "the check was stopped")
+            try {
+                found = checkHeld(MoveCore.CHECK_NOW_FILES, MoveCore.CHECK_NOW_BYTES)
+                lastCheck = found
+                checking = false
+                if (found.damaged > 0 && !takeover && !halted) doTurn("manual", Long.MAX_VALUE)
+            } catch (e: MoveError) {
+                found = CheckFound(error = e.reason)
+            } catch (e: Exception) {            // the screen must never wait on a job that silently died
+                found = CheckFound(error = e.message?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName)
+            } finally {
+                lastCheck = found
+                checking = false
+                checkDone = 0; checkTotal = 0
+                release()
+                try { onDone(found) } catch (e: Exception) { }
+            }
+        }
+        return true
+    }
+
+    /** Waits for a check started with startCheck to end (at most `ms`), and returns what it found. */
+    fun waitCheck(ms: Long): CheckFound? {
+        checkThread?.join(ms)
+        return lastCheck
     }
 
     // -------------------------------------------------------------------------------------------- make room
@@ -481,17 +1190,26 @@ class Backup(
     }
 
     /**
-     * The candidates: index entries marked kept, with a sound `remote`, whose original is still on the phone with the
-     * recorded size and date and is a file the backup would copy today. The index is a file on the drive: it may
-     * point at such files, and can never choose anything else to remove.
+     * The candidates: index entries marked kept, with a sound `remote` and not marked damaged (no copy at all), whose
+     * original is still on the phone with the recorded size and date and is a file the backup would copy today. The
+     * index is a file on the drive: it may point at such files, and can never choose anything else to remove.
      */
     private fun candidates(idx: JSONObject, s: BackupSettings, avoid: String?): List<Cand> = idx.entries().mapNotNull { e ->
-        if (!e.optBoolean("kept", false) || !Restore.sound(e)) return@mapNotNull null
+        if (!e.optBoolean("kept", false) || !Restore.sound(e) || MoveCore.isDamaged(e)) return@mapNotNull null
         val source = e.opt("source") as? String ?: return@mapNotNull null
         val st = try { if (source.startsWith("/")) sources.stat(source) else null } catch (x: Exception) { null } ?: return@mapNotNull null
         if (st.size != e.optLong("size", -1) || st.mtime != e.optLong("mtime", -1)) return@mapNotNull null
         if (!wouldBackUp(source, s, avoid)) return@mapNotNull null
         Cand(e.optString("remote") + "\u0000" + source, e, source, st.size, st.mtime, isoMs(e.optString("moved")))
+    }
+
+    /**
+     * Keeps this device's index on the phone, for roomPreview: only while the backup still has the drive it was read
+     * from (the person may choose another drive while a run or a check is at work).
+     */
+    private fun remember(idx: JSONObject?, drive: DriveRec) {
+        if (idx == null || store.load().driveId != drive.id) return
+        try { writeJson(cache, idx) } catch (e: Exception) { }
     }
 
     /** What Make room now would free, as far as the last look at the drive's index knows: how many files, how many bytes. */
@@ -596,11 +1314,11 @@ class Backup(
                 freed += got
                 count++; roomDone++
                 // SPEC.md: here the index may be rewritten once per 20 removals and at the end (a stale "kept" is harmless).
-                if (++dirty >= 20) { dest.writeText(indexRel, idx.toString(1)); dirty = 0 }
+                if (++dirty >= 20) { dest.writeText(indexRel, jsonText(idx, 1)); dirty = 0 }
             }
         } finally {
             rooming = false
-            if (dirty > 0) try { dest.writeText(indexRel, idx.toString(1)) } catch (e: MoveError) { /* a stale "kept" is harmless: the original is gone, so nothing picks it */ }
+            if (dirty > 0) try { dest.writeText(indexRel, jsonText(idx, 1)) } catch (e: MoveError) { /* a stale "kept" is harmless: the original is gone, so nothing picks it */ }
         }
         return RoomResult(freed, count)
     }
@@ -608,18 +1326,13 @@ class Backup(
     /**
      * Make room now: removes every original that is safely backed up, each only after its copy on the drive has been
      * read again and found the same. Long: call it from a background thread; status() says "Making room: {done} of {n}".
-     * Throws MoveError when the drive cannot be reached (SignIn: sign in again first).
+     * Throws MoveError when the drive cannot be reached (SignIn: sign in again first), when no drive is chosen, or when
+     * ARK Cleanup is busy with a move, the backup or a check (BUSY, MOVE_BUSY).
      */
     fun makeRoomNow(): RoomResult {
         val s = store.load()
-        val drive = drives.get(s.driveId) ?: throw DriveGone()
-        if (moveBusy()) throw MoveError("a move is running")
-        synchronized(lock) {
-            if (running) throw MoveError("the backup is running")
-            running = true
-            takeover = false
-            halted = false
-        }
+        val drive = drives.get(s.driveId) ?: throw MoveError("choose a drive first")
+        hold()          // busy: "ARK Cleanup is busy with the backup; try again in a moment" (SPEC.md's wording)
         val dest = makeDest(drive)
         var idx: JSONObject? = null
         try {
@@ -629,11 +1342,26 @@ class Backup(
             idx = readIndex(dest, dev)
             return makeRoom(dest, idx, dev, drive, s, "all", Long.MAX_VALUE) { takeover || halted }.also { lastRoom = it }
         } finally {
-            if (idx != null) try { writeJson(cache, idx) } catch (e: Exception) { }
+            remember(idx, drive)
             try { dest.close() } catch (e: Exception) { }
             running = false
             synchronized(lock) { lock.notifyAll() }
         }
+    }
+
+    companion object {
+        /** {device} in the shared wording. */
+        const val DEVICE_WORD = "phone"
+        /** {system}: what this app writes into its status file. */
+        const val SYSTEM = "Android"
+        /** All of a status file that the phone keeps: what MoveCore.familyRows shows. */
+        private val STATUS_KEYS = listOf("device", "system", "files", "bytes", "recent", "lastOk")
+        /** Check my backup or Make room now while the backup, Make room or a check is at work (SPEC.md's wording table). */
+        const val BUSY = "ARK Cleanup is busy with the backup; try again in a moment"
+        /** The same while a move started by hand has the drive. */
+        const val MOVE_BUSY = "ARK Cleanup is busy with another move; try again in a moment"
+        /** Where Android mounts its storage volumes: a file below one that is not mounted now cannot be told gone. */
+        const val STORAGE = "/storage"
     }
 }
 
@@ -652,13 +1380,16 @@ object Restore {
     /** How far two dates may be apart and still be the same (a FAT card keeps even seconds only). */
     private const val SAME_MS = 2000L
 
-    /** Every device folder on the drive with a readable index, this device's own first. */
+    /**
+     * Every device folder on the drive with a readable index, this device's own first. An entry Check my backup marked
+     * damaged is no copy to bring back (review-delta §2 H: Bring everything back never uses one).
+     */
     fun list(dest: Dest, thisDevice: String): List<RestoreFolder> {
         val mine = MoveCore.deviceFolder(thisDevice)
         val out = ArrayList<RestoreFolder>()
         for (name in dest.listDirs(MoveCore.ROOT)) {
             val idx = try { dest.readText(MoveCore.ROOT + "/" + name + "/" + MoveCore.INDEX)?.let { JSONObject(it) } } catch (e: org.json.JSONException) { null } ?: continue
-            val all = idx.entries().filter(::sound)
+            val all = idx.entries().filter { sound(it) && !MoveCore.isDamaged(it) }
             val byRemote = HashMap<String, JSONObject>()
             for (e in all) byRemote[e.optString("remote")] = e
             val pick = MoveCore.restorePick(all.map { MoveCore.Version(it.optString("remote"), it.stringOrNull("source"), it.optLong("mtime", 0), it.optString("moved", "")) })
@@ -677,7 +1408,7 @@ object Restore {
         val r = e.opt("remote") as? String ?: return false
         fun whole(k: String): Long? = when (val v = e.opt(k)) { is Int -> v.toLong(); is Long -> v; else -> null }
         if ((whole("size") ?: return false) < 0 || whole("mtime") == null) return false
-        return r.isNotEmpty() && '\\' !in r && '\u0000' !in r && r.split('/').none { it.isEmpty() || it == "." || it == ".." }
+        return MoveCore.soundRemote(r)
     }
 
     /**
@@ -721,13 +1452,19 @@ object Restore {
         val basePath = base.canonicalPath
         var failed = 0
         for (e in folder.entries) {
-            val t = target(folder, e, base)
-            if (!(t.canonicalPath.startsWith(basePath + File.separator))) { failed++; continue }   // never outside the storage
-            var (to, here) = place(t, e.optLong("size", -1), e.optLong("mtime", 0))
-            if (here) { already++; continue }
-            var n = 2
-            while (!taken.add(to.path)) to = File(t.parentFile, MoveCore.collisionName(t.name, n++))   // two entries, one name: side by side
-            todo.add(Todo(e, to))
+            try {
+                val t = target(folder, e, base)
+                if (!(t.canonicalPath.startsWith(basePath + File.separator))) { failed++; continue }   // never outside the storage
+                var (to, here) = place(t, e.optLong("size", -1), e.optLong("mtime", 0))
+                if (here) { already++; continue }
+                var n = 2
+                while (!taken.add(to.path)) to = File(t.parentFile, MoveCore.collisionName(t.name, n++))   // two entries, one name: side by side
+                todo.add(Todo(e, to))
+            } catch (x: IOException) {
+                failed++
+            } catch (x: RuntimeException) {     // a name from the index that no path can hold (InvalidPathException): that entry only
+                failed++
+            }
         }
         val bytes = todo.sumOf { it.e.optLong("size", 0) }
         val needed = bytes + (bytes + 99) / 100

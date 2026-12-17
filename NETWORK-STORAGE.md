@@ -33,8 +33,8 @@ What was added, in every app: **a cloud folder** and **a server you type** as de
 | App | Tested here | Not yet proven |
 |---|---|---|
 | Mac (reference) | 111 unit/API tests, none skipped with the test drive up (FTPS beyond home with a checked, pinned and changed certificate; plain FTP only after a yes). In Chrome against a scratch home with a pretend OneDrive folder: turn on, "Waiting for the charger." on battery, Back up now, Make room now, Bring everything back, no page errors. A real `python -m ark_cleanup.backup` process killed mid-copy and mid-check: the next run finished the same file, and the copy matched. | A real OneDrive, Dropbox, Google Drive or iCloud folder (the only one on this Mac belongs to an employer, so it was left alone): the "uploaded" answer and making a file online-only. The LaunchAgent in the signed .app: macOS's Files and Folders questions for Pictures and Movies, and reading an FTP password from the Keychain in the background. |
-| Windows | WINDOWS_ROW | |
-| Android | ANDROID_ROW | |
+| Windows | Core 142 passed (7 skipped: FTP rig, Windows-only), App 21; FTP and choosing its folder against the test drive. Back up by itself, Make room by itself and Bring everything back as engine and wording only, with no screen until the third round. | A real PC: OneDrive's Files On-Demand ("online-only"), the scheduled task, Credential Manager. There is no screen yet for the question about a server beyond home (the sign-in returns to the list). |
+| Android | 173 unit tests, lint clean; OneDrive and Dropbox against fakes of their APIs; FTP folder step against fakes. | Every new screen on a phone; a real OneDrive or Dropbox sign-in (it needs the app ids below); the background turns on Android 8–13 and 14+; a typed server beyond home (the move sheet never routes one yet). |
 
 Only Immanuel can do these:
 
@@ -51,6 +51,40 @@ Only Immanuel can do these:
 - **Release notes:** the privacy page promises that a change which sends anything off the device is announced in the
   release notes before that version ships.
 - Version numbers, new screenshots, and a try on a real router, cloud account, PC and phone.
+
+## Third round: a backup a family can live with (2026-12-16, uncommitted)
+
+Immanuel asked (2026-12-15) for a backup that a middle-class family can keep without hurdles: one drive at home,
+several phones and a computer, nobody who wants to read a manual. The contract is the third-round part of
+[move-spec/SPEC.md](move-spec/SPEC.md) ("A backup a family can live with"). Its particulars (decisions 10 to 19) were
+chosen while building and are his to confirm.
+
+What was added, in every app:
+- **the Back up by itself screen**, which opens with one plain answer to "is everything safe?", and a card for it on
+  the first screen (Windows and Android had the engine but no screen until now);
+- **Everyone on {drive}**: each device leaves a small status file in its own folder, and every app shows them all;
+- **`Read me first.txt`** on the drive, which keeps any notes the family adds;
+- **Check my backup**: copies are read back a little in every run, and more when asked. A bad copy is made again while
+  its original is still here, and nothing is ever deleted;
+- **the room on the drive**, said in weeks or months;
+- a weekly **reminder** on a phone;
+- **a file that cannot be backed up** (over 4 GB on FAT32, or not allowed to be read) is named, and no longer makes
+  the backup look late. On Windows, neither does a file another app keeps open.
+
+| App | Tested here | Not yet proven |
+|---|---|---|
+| Mac (reference) | 194 unit/API tests (13 need the test drive and skip without it); the shared vectors, version 3. In Chrome against a scratch home: the answer when safe, late, off and damaged, and the guide's pictures. | A drive shared with a real Windows PC and phone; the check run by the LaunchAgent in the signed .app; a real FAT32 drive holding a file over 4 GB; a real cloud folder. |
+| Windows | Core 243 tests (19 need the test drive or real Windows), App 36 on headless screens: setting up in one choice and the first run, damaged until OK, the cannot answer, the card, both policies, the kinds hint, Make room now asking once, Bring everything back, a folder of your own, the Store edition's turns while the app is open, the installed edition's task kept in step (against a pretend Task Scheduler), the `--backup` decision, the dark theme. 0 build warnings. | Nothing has run on real Windows: the task registered with `schtasks` and started by Task Scheduler under its power and network conditions, the task removing itself under policy, the Store and organisation MSIX turns, signing in again from the answer, a real USB disk, share or cloud folder, screen readers. |
+| Android | 275 unit tests (15 need the test drive), lint clean. Every tap of the screen runs against the engine, with a folder as the drive: setting up in one choice, the switch, the folders, the WhatsApp offer, all eleven answers on the screen and on the card, Everyone on the drive with hostile names, Make room now, Bring everything back holding the drive, and the reminder's once-a-week rule. | No screen has been drawn on a phone or emulator: not the screen, the card, the folder sheet, the notification question, the reminder or the restore list. Android's folder window for Add a folder… has never been opened. There is no cloud in the drive picker yet. Make room now and Bring everything back stop when the app is left, and carry on when started again. |
+
+Only Immanuel can do these:
+- **Confirm decisions 10 to 19** in SPEC.md.
+- Try it on one real drive shared by a Mac, a PC and a phone.
+- Decide what the Android edition without access to all files shows. It cannot read the folders, and today its card
+  asks for storage access.
+- Decide whether Windows should stop FluentFTP reconnecting by itself. It reconnects with the stored password and
+  without the drive's marker check; the change needs the FTP test drive to test.
+- Windows Store: a screenshot of the Backup page, and a search keyword for backup.
 
 ## The requirement, as understood
 

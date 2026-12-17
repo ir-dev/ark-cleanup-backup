@@ -8,7 +8,10 @@ using ArkCleanup.Reporting;
 
 namespace ArkCleanup.App.ViewModels;
 
-public enum MoveStep { Pick, SignIn, Folder, Checking, Ready, Moving, Done, Guide }
+public enum MoveStep { Pick, SignIn, Folder, Checking, Ready, Moving, Done, Guide, Restore }
+
+/// <summary>What the drive picker is for: a move, Back up by itself's drive, or Bring everything back.</summary>
+public enum MovePurpose { Move, Backup, Restore }
 
 /// <summary>One file the person chose to move.</summary>
 public sealed record MoveFile(string Path, string? FindingId, long Size);
@@ -21,6 +24,9 @@ public sealed class DriveChoiceViewModel(DriveChoice choice, string detail, bool
     public string Detail { get; } = detail;
     public bool Remembered { get; } = remembered;
 }
+
+/// <summary>A device folder on the drive in Bring everything back: "{device folder} · {n} files · {size}" (from this PC: "· from this PC").</summary>
+public sealed record RestoreRowViewModel(RestoreFolder Folder, string Text);
 
 /// <summary>A numbered step of the set-up guide.</summary>
 public sealed record GuideStepViewModel(string Number, string Step, string Text);
@@ -38,7 +44,9 @@ public sealed partial class MoveRowViewModel(string name, long size) : Observabl
 /// <summary>
 /// "Move to a drive" (move-spec/SPEC.md): pick a drive → sign in → (a new FTP server: choose its folder) → check (room,
 /// speed, time) → moving (per file, time left, speed, advice, Pause / Carry on / Stop) → done. Also the set-up guide,
-/// and carrying on a move that did not finish.
+/// and carrying on a move that did not finish. The same picker, sign-in and check choose Back up by itself's drive
+/// (<see cref="ForDrive"/>: no speed test, then the drive goes back to the backup) and the drive to bring everything
+/// back from (the device folders on it, then Bring everything back).
 /// </summary>
 public sealed partial class MoveViewModel : ObservableObject
 {
@@ -54,6 +62,10 @@ public sealed partial class MoveViewModel : ObservableObject
     private MoveControl? _control;
     private readonly CancellationTokenSource _cancel = new();
     private MoveStep _beforeGuide = MoveStep.Pick;
+    private MovePurpose _purpose = MovePurpose.Move;
+    private Action<DriveRecord>? _chosen;
+    /// <summary>Signing in again to the backup's drive: its marker id, which the check must find there (<see cref="ForSignIn"/>).</summary>
+    private string? _expect;
 
     public MoveViewModel(MainViewModel main, IReadOnlyList<MoveFile> files)
     {
@@ -78,6 +90,33 @@ public sealed partial class MoveViewModel : ObservableObject
         vm.CanCarryOn = true;
         return vm;
     }
+
+    /// <summary>
+    /// The picker alone: for Back up by itself (<paramref name="chosen"/> gets the drive once it passed its check) or
+    /// Bring everything back (the device folders on the drive follow the check).
+    /// </summary>
+    public static MoveViewModel ForDrive(MainViewModel main, MovePurpose purpose, Action<DriveRecord>? chosen) =>
+        new(main, []) { _purpose = purpose, _chosen = chosen };
+
+    /// <summary>
+    /// The backup's answer "Sign in": straight to the sign-in for its drive, then the check, then <paramref name="chosen"/>.
+    /// Whatever answers at the drive's address asked for the password, so the check must find the drive's own marker
+    /// there and never makes one (SPEC.md "Signing in again proves the drive"); another drive picked in the same
+    /// window is Change, and gets the usual check.
+    /// </summary>
+    public static MoveViewModel ForSignIn(MainViewModel main, DriveRecord drive, Action<DriveRecord> chosen)
+    {
+        var vm = ForDrive(main, MovePurpose.Backup, chosen);
+        vm._expect = drive.Id;
+        vm._choice = DriveService.ChoiceOf(drive);
+        vm.SignInTitle = MoveWords.SignInTitle(drive.Label);
+        vm.IsFtpSignIn = drive.Kind == DriveKind.Ftp;
+        vm.User = drive.User ?? "";
+        vm.Step = MoveStep.SignIn;
+        return vm;
+    }
+
+    public MovePurpose Purpose => _purpose;
 
     private DriveService Drives => _main.Services.Drives;
 
@@ -116,17 +155,25 @@ public sealed partial class MoveViewModel : ObservableObject
     public bool IsMoving => Step == MoveStep.Moving;
     public bool IsDone => Step == MoveStep.Done;
     public bool IsGuide => Step == MoveStep.Guide;
+    public bool IsRestore => Step == MoveStep.Restore;
     public bool IsRunning { get; private set; }
 
     partial void OnStepChanged(MoveStep value)
     {
-        foreach (var p in new[] { nameof(IsPick), nameof(IsSignIn), nameof(IsFolder), nameof(IsChecking), nameof(IsReady), nameof(IsMoving), nameof(IsDone), nameof(IsGuide) })
+        foreach (var p in new[] { nameof(IsPick), nameof(IsSignIn), nameof(IsFolder), nameof(IsChecking), nameof(IsReady), nameof(IsMoving), nameof(IsDone), nameof(IsGuide), nameof(IsRestore) })
             OnPropertyChanged(p);
     }
 
     // ------------------------------------------------------------------------------------------ pick
 
     public string SelectionText { get; }
+    /// <summary>The line under the picker's title: the files to move, or what the drive is for.</summary>
+    public string PickText => _purpose switch
+    {
+        MovePurpose.Backup => MoveWords.BackupChoosingText,
+        MovePurpose.Restore => MoveWords.RestoreChoose,
+        _ => SelectionText,
+    };
     public ObservableCollection<DriveChoiceViewModel> PluggedIn { get; } = [];
     public ObservableCollection<DriveChoiceViewModel> Network { get; } = [];
     public bool HasPluggedIn => PluggedIn.Count > 0;
@@ -422,18 +469,38 @@ public sealed partial class MoveViewModel : ObservableObject
         var time = _main.Services.Time;
         try
         {
-            var marker = await DriveFiles.EnsureMarkerAsync(t, time, _cancel.Token);
+            var marker = _expect is { Length: > 0 } want && c.Choice.RecordId == want
+                ? await DriveFiles.ExpectMarkerAsync(t, want, _cancel.Token)
+                : await DriveFiles.EnsureMarkerAsync(t, time, _cancel.Token);
             if (c.User is not null || c.Choice.IsShare) CheckLines.Add(MoveWords.SignedIn);
             long free = await t.FreeBytesAsync(_cancel.Token);
             if (free >= 0) CheckLines.Add(MoveWords.Free(free));
-            var speed = await Task.Run(() => DriveFiles.ProbeAsync(t, time, _cancel.Token));
-            CheckLines.Add(MoveWords.Speeds(speed.WriteBps, speed.ReadBps));
+            // Only a move measures the drive: choosing the backup's drive, or the one to bring files back from, does not
+            // (as on the Mac); what an earlier move measured is kept.
+            SpeedProfile? speed;
+            if (_purpose == MovePurpose.Move)
+            {
+                var probed = await Task.Run(() => DriveFiles.ProbeAsync(t, time, _cancel.Token));
+                CheckLines.Add(MoveWords.Speeds(probed.WriteBps, probed.ReadBps));
+                speed = probed;
+            }
+            else speed = _main.Services.Moves.Drive(marker.Id)?.Speed;
             string? fs = t.FileSystem;
             _drive = DriveService.RecordOf(c, marker, speed, fs);
             _main.Services.Moves.SaveDrive(_drive);
+            if (_purpose == MovePurpose.Backup) { await ChosenAsync(_drive); return; }
+            if (_purpose == MovePurpose.Restore) { await ListRestoreAsync(c); return; }
             Ready(free, fs, c);
         }
         catch (OperationCanceledException) { }
+        catch (NotTheDriveException)
+        {
+            // Nothing was written there and nothing is remembered: the backup keeps its drive.
+            ProblemTitle = MoveWords.NotTheDriveTitle(c.Choice.Label);
+            ProblemText = MoveWords.NotTheDriveText(c.Choice.Label);
+            await CloseConnectionAsync();
+            Step = MoveStep.Pick;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException)
         {
             ProblemTitle = "";
@@ -445,6 +512,14 @@ public sealed partial class MoveViewModel : ObservableObject
 
     private long _free = -1;
     private string? _fs;
+
+    /// <summary>The backup's drive passed its check: the sheet closes and the backup takes it.</summary>
+    private async Task ChosenAsync(DriveRecord drive)
+    {
+        await CloseConnectionAsync();
+        _main.CloseMove(this);
+        _chosen?.Invoke(drive);
+    }
 
     private void Ready(long free, string? fs, DriveConnection c)
     {
@@ -694,6 +769,97 @@ public sealed partial class MoveViewModel : ObservableObject
         Step = MoveStep.Done;
     }
 
+    // ------------------------------------------------------------------------------------------ Bring everything back
+    // SPEC.md "Bring everything back": every device folder on the drive with a readable index, this PC's first; room
+    // first; then the files go back where they were, holding the drive like any other work (RestoreAll.RunHoldingAsync).
+
+    public ObservableCollection<RestoreRowViewModel> RestoreRows { get; } = [];
+    [ObservableProperty] public partial string RestoreTitle { get; set; } = "";
+    [ObservableProperty] public partial string RestoreText { get; set; } = "";
+    [ObservableProperty] public partial string RestoreWarn { get; set; } = "";
+    [ObservableProperty] public partial bool IsListing { get; set; }
+    [ObservableProperty] public partial bool RestoreEmpty { get; set; }
+    /// <summary>A row is another device's folder: where its files go (<see cref="MoveWords.RestoreOther"/>).</summary>
+    [ObservableProperty] public partial bool RestoreHasOther { get; set; }
+    [ObservableProperty] public partial bool IsRestoring { get; set; }
+    [ObservableProperty] public partial bool RestoreEnded { get; set; }
+    [ObservableProperty] public partial double RestoreValue { get; set; }
+    public RestoreResult? Restored { get; private set; }
+    public bool HasRestoreText => RestoreText.Length > 0;
+    public bool HasRestoreWarn => RestoreWarn.Length > 0;
+    partial void OnRestoreTextChanged(string value) => OnPropertyChanged(nameof(HasRestoreText));
+    partial void OnRestoreWarnChanged(string value) => OnPropertyChanged(nameof(HasRestoreWarn));
+
+    private async Task ListRestoreAsync(DriveConnection c)
+    {
+        RestoreTitle = MoveWords.RestoreTitle(c.Choice.Label);
+        RestoreText = MoveWords.RestoreText;
+        RestoreWarn = "";
+        RestoreRows.Clear();
+        RestoreEmpty = RestoreEnded = RestoreHasOther = false;
+        IsListing = true;
+        Step = MoveStep.Restore;
+        try
+        {
+            string device = Drives.DeviceName;
+            var folders = await Task.Run(() => RestoreAll.ListAsync(c.Target, device, _cancel.Token));
+            foreach (var f in folders)
+                RestoreRows.Add(new RestoreRowViewModel(f, MoveWords.RestoreRow(f.Folder, f.Files.Count, f.Bytes) + (f.Own ? " · " + MoveWords.RestoreOwn : "")));
+            RestoreEmpty = folders.Count == 0;
+            RestoreHasOther = folders.Any(f => !f.Own);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (IsDriveError(ex)) { RestoreWarn = MoveWords.Advice("stalled"); }
+        finally { IsListing = false; }
+    }
+
+    [RelayCommand]
+    private async Task BringBackAsync(RestoreRowViewModel? row)
+    {
+        if (row is null || IsRestoring || RestoreEnded || _connection is not { } c || _drive is not { } drive) return;
+        var folder = row.Folder;
+        string profile = _main.Services.Folders.UserProfile;
+        var room = RestoreAll.Check(folder, profile, Drives.DeviceSpace(profile).Free);
+        if (!room.Fits) { RestoreWarn = MoveWords.RestoreNoRoom(room.Free, room.Needed); return; }
+        RestoreWarn = "";
+        RestoreRows.Clear();
+        RestoreHasOther = false;
+        RestoreValue = 0;
+        RestoreText = MoveWords.RestoreProgress(0, folder.Files.Count);
+        IsRestoring = true;
+        var progress = new Progress<RestoreProgress>(p =>
+        {
+            if (!IsRestoring) return;
+            RestoreText = MoveWords.RestoreProgress(p.Done, p.Total);
+            RestoreValue = p.Total == 0 ? 1 : (double)p.Done / p.Total;
+        });
+        var store = _main.Services.Moves;
+        var audit = _main.Services.Audit;
+        RestoreResult? r = null;
+        try { r = await Task.Run(() => RestoreAll.RunHoldingAsync(c.Target, folder, profile, drive, store, progress, audit.Write, _cancel.Token)); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (IsDriveError(ex)) { RestoreWarn = MoveWords.Advice("stalled"); }
+        finally { IsRestoring = false; }
+        Restored = r;
+        RestoreEnded = true;
+        if (r is null || r.Error.Length > 0)
+        {
+            RestoreTitle = MoveWords.RestoreNothingBack;
+            RestoreText = "";
+            if (r is not null) RestoreWarn = r.Error + ".";         // a move or the backup keeps the drive: the busy words
+        }
+        else
+        {
+            RestoreTitle = MoveWords.RestoreDone(r.Restored);
+            var parts = new List<string>();
+            if (r.AlreadyHere > 0) parts.Add(MoveWords.RestoreAlreadyHere(r.AlreadyHere));
+            if (r.Failed > 0) parts.Add(MoveWords.RestoreFailed(r.Failed));
+            RestoreText = string.Join(' ', parts);
+        }
+        await CloseConnectionAsync();
+        if (_main.Move != this) _main.ShowToast(RestoreText.Length > 0 ? RestoreTitle + ". " + RestoreText : RestoreTitle + ".");
+    }
+
     // ------------------------------------------------------------------------------------------ guide
 
     public IReadOnlyList<GuideStepViewModel> GuideSteps { get; }
@@ -714,13 +880,15 @@ public sealed partial class MoveViewModel : ObservableObject
     {
         if (Step == MoveStep.Guide) { ShowVideo = false; Step = _beforeGuide; return; }
         if (Step == MoveStep.SignIn && _resume is not null) { Step = MoveStep.Moving; return; }
-        if (Step is MoveStep.SignIn or MoveStep.Folder or MoveStep.Ready) { _ = CloseConnectionAsync(); Step = MoveStep.Pick; }
+        if (IsRestoring) return;
+        if (Step is MoveStep.SignIn or MoveStep.Folder or MoveStep.Ready or MoveStep.Restore) { _ = CloseConnectionAsync(); Step = MoveStep.Pick; }
     }
 
     [RelayCommand]
     private async Task CloseAsync()
     {
-        if (!IsRunning) await CloseConnectionAsync();
+        // A move or Bring everything back carries on behind (the restore closes its connection when it ends).
+        if (!IsRunning && !IsRestoring) await CloseConnectionAsync();
         _main.CloseMove(this);
     }
 

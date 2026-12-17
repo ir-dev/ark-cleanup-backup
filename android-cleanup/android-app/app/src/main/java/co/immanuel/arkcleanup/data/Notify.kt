@@ -1,9 +1,10 @@
 /* Notifications and the once-a-day background visit.
  *
- * ARK Cleanup posts three kinds of notification, each on its own channel so it can be muted alone:
+ * ARK Cleanup posts four kinds of notification, each on its own channel so it can be muted alone:
  *   a check finished while ARK Cleanup was not on screen
  *   it has been a while since the last clean-up
  *   the phone is nearly full
+ *   Back up by itself has needed the person for a week (move-spec/SPEC.md "A reminder"; at most one a week)
  * The background visit also empties the bin of things older than the chosen number of days.
  */
 package co.immanuel.arkcleanup.data
@@ -36,6 +37,9 @@ object Notify {
     const val CHECKS = "checks"
     const val REMINDERS = "reminders"
     const val SPACE = "space"
+    /** Back up by itself needs the person (move-spec/SPEC.md "A reminder"). */
+    const val BACKUP = "backup-needs"
+    private const val BACKUP_ID = 44
     const val EXTRA_GO = "go"
 
     fun channels(ctx: Context) {
@@ -43,12 +47,17 @@ object Notify {
         nm.createNotificationChannel(NotificationChannel(CHECKS, "Finished checks", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When a long check finishes while ARK Cleanup is not on screen." })
         nm.createNotificationChannel(NotificationChannel(REMINDERS, "Clean-up reminders", NotificationManager.IMPORTANCE_LOW).apply { description = "A nudge when it has been a while since the last clean-up." })
         nm.createNotificationChannel(NotificationChannel(SPACE, "Storage nearly full", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When the phone is almost out of space." })
+        nm.createNotificationChannel(NotificationChannel(BACKUP, "When the backup needs you", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When Back up by itself has not finished for a week, or its drive needs you. At most once a week." })
     }
 
     fun allowed(ctx: Context): Boolean {
         if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
+
+    /** A notification on this channel would be seen: notifications are allowed, and the person has not switched the channel off. */
+    fun allowed(ctx: Context, channel: String): Boolean =
+        allowed(ctx) && ctx.getSystemService(NotificationManager::class.java)?.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
 
     private fun post(ctx: Context, id: Int, channel: String, title: String, text: String, go: String) {
         if (!allowed(ctx)) return
@@ -63,6 +72,9 @@ object Notify {
     fun reminder(ctx: Context, days: Int) = post(ctx, 2, REMINDERS, "Time for a clean-up?", "It has been " + (if (days >= 28) "a month" else "$days days") + " since ARK Cleanup last checked this phone.", "scan")
     fun lowSpace(ctx: Context, free: Long, pctFull: Int) = post(ctx, 3, SPACE, "This phone is $pctFull% full", human(free) + " left. ARK Cleanup can look for things that are safe to remove.", "scan")
     fun cancelDone(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(1)
+    /** The backup's reminder: the answer's headline and sentence (core/BackupView.kt, BackupReminder). A tap opens the backup screen. */
+    fun backupNeedsYou(ctx: Context, title: String, text: String) = post(ctx, BACKUP_ID, BACKUP, title, text, "backup")
+    fun cancelBackup(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(BACKUP_ID)
 }
 
 /** Runs about once a day when Android finds a good moment. Never touches the person's files, only ARK Cleanup's own bin. */
@@ -82,6 +94,8 @@ class DailyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             Notify.reminder(applicationContext, ((now - lastSeen) / DAY_MS).toInt())
             prefs.lastReminderAt = now
         }
+        // Back up by itself: a backup that never gets its charger or its Wi-Fi is exactly the one to say something about.
+        BackupWork.remind(app)
         if (prefs.lowSpaceAlert && now - prefs.lastLowSpaceAt >= 7 * DAY_MS) {
             val space = app.storage.phoneSpace()
             if (space.total > 0 && space.free < space.total / 20) {

@@ -96,6 +96,8 @@ sealed interface Screen {
     data object Hidden : Screen
     data object Excluded : Screen
     data object Moved : Screen
+    /** Back up by itself (ui/BackupScreen.kt), from its card on the first screen or its reminder. */
+    data object Backup : Screen
 }
 
 enum class PlaceKind { VOLUME, FOLDER, PICKED, SAMPLE }
@@ -564,9 +566,15 @@ class AppState(app: Application) : AndroidViewModel(app) {
     fun openMove() { if (runner.mover.job != null) moveFlow = MoveFlow(this, null) }
 
     fun closeMove() {
+        val was = moveFlow
         moveFlow = null
-        if (moveState?.finished == true) { runner.mover.close(); moveState = null; moving.clear() }
+        // A finished move is put away when its own sheet closes; the sheet that chose a drive for the backup or for
+        // Bring everything back leaves it for the person to see.
+        if ((was == null || was.purpose == "move") && moveState?.finished == true) { runner.mover.close(); moveState = null; moving.clear() }
     }
+
+    /** Back up by itself: the screen, its card on the first screen, and what they do (ui/BackupScreen.kt). */
+    val backupUi: BackupUi by lazy { BackupUi(this) }
 
     /** While a move runs its items leave the lists and the totals, so nobody removes them twice (SPEC.md). */
     internal fun moveStarted(requests: List<Request>) {
@@ -816,6 +824,8 @@ class AppState(app: Application) : AndroidViewModel(app) {
             "care" -> tab(Screen.Care)
             "access" -> tab(Screen.Access)
             "move" -> openMove()
+            // The backup's reminder and its notification while it copies: the backup screen, above the first screen with its card.
+            "backup" -> { tab(Screen.Clean); go(Screen.Backup) }
         }
         Notify.cancelDone(ctx)
     }

@@ -63,16 +63,25 @@
     </div>
 
     <section class="card backupBox" id="backupBox" hidden>
+      <h2 class="bkTitle">Back up by itself</h2>
+      <!-- The answer to "is everything safe?" (move-spec/SPEC.md "Is everything safe?"): the server's words. -->
+      <div class="bkAnswer" id="bkAnswer" data-health="off" role="status" aria-live="polite">
+        <span class="bkMark" aria-hidden="true"></span>
+        <div class="bkSay"><b id="bkHeadline"></b><span id="bkSentence"></span></div>
+        <button class="btn primary" id="bkAct" type="button" hidden></button>
+      </div>
       <div class="bkHead">
-        <div>
-          <h2>Back up by itself</h2>
-          <p class="sub">ARK Cleanup copies new photos and videos to your drive and checks every copy. Nothing is removed from {{ device }}.</p>
-        </div>
+        <p class="sub">ARK Cleanup copies new photos and videos to your drive and checks every copy. Nothing is removed from {{ device }}.</p>
         <label class="switch" title="Back up by itself"><input type="checkbox" id="bkOn" aria-label="Back up by itself"><i></i></label>
       </div>
-      <p class="bkStatus" id="bkStatus" role="status" hidden></p>
       <div class="bkRows">
-        <div class="bkRow"><b>Where</b><span id="bkWhere">No drive chosen yet</span><button class="btn small" id="bkChoose" type="button">Choose a drive</button></div>
+        <div class="bkRow"><b>Where</b>
+          <span class="bkWhat">
+            <span id="bkWhere">No drive chosen yet</span>
+            <span class="bkRunway" id="bkRunway" hidden></span>
+          </span>
+          <button class="btn small" id="bkChoose" type="button">Choose a drive</button>
+        </div>
         <div class="bkRow"><b>What</b>
           <span class="bkWhat">
             <label class="chk"><input type="radio" name="bkKinds" value="memories"> Photos and videos</label>
@@ -80,6 +89,7 @@
             <span class="bkFolders" id="bkFolders"></span>
             <span class="bkAdded" id="bkAdded"></span>
             <span><button class="btn small" id="bkAdd" type="button">Add a folder…</button></span>
+            <span class="bkHint" id="bkMixed" hidden>Only photos and videos are copied from these folders. To include documents too, choose Everything in these folders.</span>
           </span>
         </div>
         <div class="bkRow"><b>When</b>
@@ -91,7 +101,16 @@
       </div>
       <div class="mvRow">
         <button class="btn primary" id="bkNow" type="button">Back up now</button>
+        <button class="btn" id="bkCheck" type="button">Check my backup</button>
         <button class="btn link" id="bkRestore" type="button">Bring everything back</button>
+      </div>
+      <p class="bkChecked" id="bkChecked" hidden></p>
+      <!-- Everyone who backs up to the same drive (SPEC.md "Everyone on the drive"): rows come from files on the
+           drive, so they are only ever set as text. -->
+      <div class="bkFamily" id="bkFamily" hidden>
+        <h3 id="bkFamilyTitle">Everyone on the drive</h3>
+        <ul class="bkFamilyRows" id="bkFamilyRows"></ul>
+        <p class="sub small" id="bkFamilyNote"></p>
       </div>
       <details class="bkRoom" id="bkRoom">
         <summary>Make room by itself</summary>

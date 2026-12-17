@@ -47,6 +47,8 @@ internal sealed class FakeCloud : ICloudFiles
     public int Links { get; private set; }
     public List<string> Unpinned { get; } = [];
     public HashSet<string> OnlineOnly { get; } = new(StringComparer.Ordinal);
+    /// <summary>Files the sync app says nothing about (online-only or not: null).</summary>
+    public HashSet<string> Unsure { get; } = new(StringComparer.Ordinal);
 
     public IReadOnlyList<CloudFolder> Find() => Folders;
 
@@ -59,7 +61,7 @@ internal sealed class FakeCloud : ICloudFiles
     }
 
     public void MakeOnlineOnly(string path) => Unpinned.Add(path);
-    public bool? IsOnlineOnly(string path) => OnlineOnly.Contains(path);
+    public bool? IsOnlineOnly(string path) => Unsure.Contains(path) ? null : OnlineOnly.Contains(path);
 
 #pragma warning disable CA2101 // UTF-8 is what libc wants; the rule only knows about UTF-16
     [DllImport("libc", EntryPoint = "link", SetLastError = true)]
@@ -458,11 +460,11 @@ public sealed class MoveSecondRoundTests : IDisposable
     {
         Target = _target, Index = index, Drive = d, Device = "TEST-PC", Rule = rule, Store = _store, Remover = remover ?? new FileRemover(), Recycle = recycle,
         Space = space, Time = _time, Audit = r => { lock (_audit) _audit.Add(r); },
-        Folders = _store.Backup().Folders, Skip = [Path.Combine(_drive, "ARK Cleanup")], Progress = new SyncProgress<RoomProgress>(_roomSeen.Add),
+        Folders = _store.Backup().Folders, Skip = [Path.Combine(_drive, "ARK Cleanup")], Kinds = _store.Backup().Kinds, Progress = new SyncProgress<RoomProgress>(_roomSeen.Add),
     };
 
     private List<DriveIndexEntry> Candidates(DriveIndex index) =>
-        MakeRoom.Candidates(index, _store.Backup().Folders, [Path.Combine(_drive, "ARK Cleanup")], new PortableFileFacts());
+        MakeRoom.Candidates(index, _store.Backup().Folders, [Path.Combine(_drive, "ARK Cleanup")], new PortableFileFacts(), _store.Backup().Kinds);
 
     [Fact]
     public async Task Make_room_by_age_removes_only_what_has_been_safe_for_30_days()
@@ -695,7 +697,7 @@ public sealed class MoveSecondRoundTests : IDisposable
         var first = await MakeRoom.RunAsync(new RoomOptions
         {
             Target = o.Target, Index = o.Index, Drive = o.Drive, Device = o.Device, Rule = o.Rule, Store = o.Store, Remover = o.Remover, Folders = o.Folders, Skip = o.Skip,
-            Time = _time, Yield = () => ++asked > 1,                              // a move asks for the drive after the first file
+            Kinds = o.Kinds, Time = _time, Yield = () => ++asked > 1,              // a move asks for the drive after the first file
         }, Ct);
         Assert.True(first.Stopped);
         Assert.Equal(1, first.Removed);
@@ -1327,14 +1329,14 @@ public sealed class MoveSecondRoundTests : IDisposable
         Assert.True(File.Exists(OnDrive("Work/a.jpg")));                       // and stays where it is
         Assert.Equal(Sha(b2), Sha(OnDrive("Archive/2026/b.jpg")));
         var s = _store.Backup();
-        Assert.True(BackupRunner.WouldBackUp(a, s.Folders, [], new PortableFileFacts()));
+        Assert.True(BackupRunner.WouldBackUp(a, s.Folders, [], new PortableFileFacts(), s.Kinds));
 
         // Removed: its copies stay on the drive and in the index, and Make room never touches its originals again.
         _store.UpdateBackup(x => OwnFolders.Remove(x, scans + Path.DirectorySeparatorChar) with { Room = "moved" });
         s = _store.Backup();
         Assert.Empty(s.Added);
         Assert.DoesNotContain(s.Folders, f => f.StartsWith(scans, StringComparison.Ordinal));
-        Assert.False(BackupRunner.WouldBackUp(a, s.Folders, [], new PortableFileFacts()));
+        Assert.False(BackupRunner.WouldBackUp(a, s.Folders, [], new PortableFileFacts(), s.Kinds));
         Put(Path.Combine(scans, "c.jpg"), 1000, 3);
         run = await Runner().RunAsync(true, null, Ct);
         Assert.Equal(0, run.Copied);

@@ -226,7 +226,8 @@ def create_app(scanner: Scanner, token: str = None, lifecycle=None, drive_ok: Op
     if mover is not None and mv.on_item_moved is None:
         mv.on_item_moved = item_moved
     flask_app.extensions["ark_cleanup_mover"] = mv
-    device = D.device_name()
+    # One name for this Mac in every folder the app makes on a drive: the backup's, when one was handed in.
+    device = backup.device if backup is not None else D.device_name()
     bk = backup or Backup(home, passwords=_ftp_password, device=device)
     try:
         bk.ensure_agent()        # the app may have been moved or replaced since Back up by itself was turned on
@@ -430,22 +431,27 @@ def create_app(scanner: Scanner, token: str = None, lifecycle=None, drive_ok: Op
 
     @flask_app.post("/api/drives/check")
     def drives_check():
-        """Check a drive and remember it, without planning a move: for Back up by itself and Bring everything back."""
+        """Check a drive and remember it, without planning a move: for Back up by itself and Bring everything back.
+        "expect" (the backup's answer Sign in): the drive must hold that marker, else NotTheDrive and nothing is
+        written or remembered (SPEC.md "Signing in again proves the drive")."""
         b = body()
         rec = drive_from(b)
+        expect = b.get("expect")
+        expect = expect if isinstance(expect, str) and expect else None
         password = b.get("password")
         if password is None:
             password = _ftp_password(rec)
         dest = make_dest(rec, password)
         try:
-            info = check_drive(dest, device, measure=False)
+            info = check_drive(dest, device, measure=False, expect=expect, label=str(rec.get("label") or ""))
         finally:
             dest.close()
         return jsonify({"drive": mv.drives.remember(remembered(rec, info, dest))})
 
     # ------------------------------------------------------------------ Back up by itself, Make room, Bring everything back
     def backup_state() -> dict:
-        out = bk.status()
+        # "today at 7:42 PM" or "today at 19:42": the page says how this Mac writes times (ui.js, X-Ark-Clock).
+        out = bk.status(hour12=request.headers.get("X-Ark-Clock") == "12")
         # The folders a person can tick: the usual ones in the home folder, and any other already chosen that was not
         # added from the screen. The folders the person added, each with its folder on the drive, come in "added".
         usual = usual_folders(home)
@@ -491,6 +497,13 @@ def create_app(scanner: Scanner, token: str = None, lifecycle=None, drive_ok: Op
         if mv.moving():
             raise MoveError("a move is running; make room when it has finished")
         bk.start_room(done=scanner_touch)      # in the background: every copy is read back and compared first
+        return jsonify(backup_state())
+
+    @flask_app.post("/api/backup/check")
+    def backup_check():
+        if mv.moving():
+            raise MoveError("a move is running; check your backup when it has finished")
+        bk.start_check()                       # in the background: copies are read back from the drive and compared
         return jsonify(backup_state())
 
     @flask_app.get("/api/restore/list")

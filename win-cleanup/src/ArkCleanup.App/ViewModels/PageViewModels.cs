@@ -411,7 +411,7 @@ public sealed partial class SettingsPageViewModel(MainViewModel main) : Observab
     private async Task AddExcludedAsync()
     {
         if (main.PickFolder is null) return;
-        string? folder = await main.PickFolder();
+        string? folder = await main.PickFolder("Choose a folder");
         if (folder is null || Excluded.Contains(folder, StringComparer.OrdinalIgnoreCase)) return;
         Excluded.Add(folder);
         Save();
@@ -424,7 +424,7 @@ public sealed partial class SettingsPageViewModel(MainViewModel main) : Observab
     private async Task AddExtraAsync()
     {
         if (main.PickFolder is null) return;
-        string? folder = await main.PickFolder();
+        string? folder = await main.PickFolder("Choose a folder");
         if (folder is null || Extra.Contains(folder, StringComparer.OrdinalIgnoreCase)) return;
         Extra.Add(folder);
         Save();

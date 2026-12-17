@@ -22,6 +22,7 @@ import os
 import plistlib
 import pwd
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -33,17 +34,26 @@ from . import movecore as M
 from .actions import ActionError, assert_deletable
 from .dest import (AskCert, AskPlain, CertChanged, CloudDest, DriveGone, FolderDest, MoveError, SignIn,
                    cloud_uploaded)
-from .mover import (MISMATCH, Mover, _iso_seconds, file_id, make_dest, moved_record, mtime_ms, new_file, now_iso,
-                    read_battery, read_index, read_json, read_marker, relative_for, write_json)
+from .mover import (CHANGED, GONE, MISMATCH, Mover, _iso_seconds, ensure_readme, file_id, human, json_text, make_dest,
+                    moved_record, mtime_ms, new_file, now_iso, read_battery, read_index, read_json, read_marker,
+                    relative_for, write_json)
 from .util import data_dir, is_placeholder
 
 AGENT_LABEL = "co.immanuel.arkcleanup.backup"
+BUSY = "ARK Cleanup is busy with the backup; try again in a moment"
 # Folders macOS shows as one item: a photo library is a database, not a folder of photos to copy file by file.
 PACKAGES = (".photoslibrary", ".photolibrary", ".migratedphotolibrary", ".aplibrary", ".imovielibrary", ".fcpbundle",
             ".tvlibrary", ".musiclibrary", ".app", ".bundle", ".framework", ".logicx", ".band")
 DEFAULTS = {"v": 1, "on": False, "driveId": "", "folders": [], "added": [], "kinds": "memories", "onBattery": False,
             "onMetered": False, "room": "never", "lastTry": 0, "lastOk": 0, "failures": 0, "wait": "", "safe": 0,
-            "waiting": 0}
+            "waiting": 0,
+            # third round: when it was turned on or given this drive; Check my backup (when it last ran, and what it
+            # has found wrong since the person last pressed OK); the files the last whole run could not copy for a
+            # reason of their own (movecore.cannot_why), with that reason when they all share it
+            "since": 0, "checkedAt": 0, "damaged": 0, "lost": 0, "lostNames": [],
+            "cannot": 0, "cannotWhy": "", "cannotNames": []}
+DEVICE_WORD = "Mac"                # {device} in the wording
+SYSTEM = "macOS"                   # {system}, and what this app writes into its status file
 # The folders the screen always offers to tick, when the home folder has them. Any other folder is "added".
 USUAL = ("Pictures", "Movies", "Desktop", "Documents", "Downloads", "Music")
 # Folders that belong to macOS or to the apps: never a folder to back up, nor anything inside them. In the home
@@ -78,6 +88,10 @@ AUTO_TEXT = {
 }
 # Conditions that are nobody's fault: the next wake simply looks again, with no back-off.
 SOFT_WAITS = {"wait_charger", "wait_battery", "wait_saver", "wait_cool", "wait_wifi", "busy"}
+
+
+class _Stopped(Exception):
+    """Check my backup was asked to stop in the middle of a file: a move wants the drive, or the app is quitting."""
 
 
 def default_folders(home) -> List[str]:
@@ -178,13 +192,16 @@ def list_files(folders: List[str], avoid: List[str]) -> Iterator[Tuple[str, os.s
                 yield path, st
 
 
-def would_back_up(path: str, folders: List[str], avoid: List[str]) -> bool:
-    """Is this a file list_files would yield today: inside a chosen folder, not hidden, not in a package, not a
-    link, not online-only, not on the drive itself? Make room removes nothing else, whatever the drive's index says."""
+def would_back_up(path: str, folders: List[str], avoid: List[str], kinds: str) -> bool:
+    """Is this a file the backup copies today: one list_files would yield (inside a chosen folder, not hidden, not in
+    a package, not a link, not online-only, not on the drive itself) and of the kinds chosen ("memories": only what
+    movecore.is_memory takes, as backup_pick)? Make room removes nothing else, whatever the drive's index says."""
     path = os.path.normpath(os.path.abspath(path))
+    if kinds == "memories" and not M.is_memory(os.path.basename(path)):
+        return False
     try:
         st = os.lstat(path)
-    except OSError:
+    except (OSError, ValueError):       # ValueError: a name from a drive's index that no path can hold
         return False
     if not os.path.isfile(path) or os.path.islink(path) or is_placeholder(st):
         return False
@@ -208,10 +225,36 @@ def would_back_up(path: str, folders: List[str], avoid: List[str]) -> bool:
     return False
 
 
-def sound_remote(r) -> bool:
-    """An index's "remote" must name a file inside its device folder: no way up or out of it."""
-    return (isinstance(r, str) and bool(r) and "\\" not in r and "\x00" not in r
-            and all(p not in ("", ".", "..") for p in r.split("/")))
+def iso_of(seconds) -> str:
+    """A time as the drive's files write it, "" for none."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(seconds))) if seconds else ""
+
+
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+          "December")
+
+
+def said_when(then_s, now_s, hour12: bool = False) -> str:
+    """How the screen says when something happened: "today at 7:42", "yesterday at 21:10", "on 12 December" (with the
+    year when it is not this one). hour12: the person's Mac writes times as "7:42 PM" (the page says which). The
+    month is the English name whatever the Mac's language, as everywhere in the wording. "" for never."""
+    if not then_s:
+        return ""
+    then, now = time.localtime(int(then_s)), time.localtime(int(now_s))
+    if hour12:
+        clock = "%d:%02d %s" % (then.tm_hour % 12 or 12, then.tm_min, "AM" if then.tm_hour < 12 else "PM")
+    else:
+        clock = "%d:%02d" % (then.tm_hour, then.tm_min)
+    if (then.tm_year, then.tm_yday) == (now.tm_year, now.tm_yday):
+        return "today at " + clock
+    y = time.localtime(int(now_s) - M.DAY_S)
+    if (then.tm_year, then.tm_yday) == (y.tm_year, y.tm_yday):
+        return "yesterday at " + clock
+    day = "on %d %s" % (then.tm_mday, MONTHS[then.tm_mon - 1])
+    return day if then.tm_year == now.tm_year else "%s %d" % (day, then.tm_year)
+
+
+sound_remote = M.sound_remote       # (it was here before it became a shared rule)
 
 
 def file_sha256(path: str) -> Tuple[str, int]:
@@ -345,6 +388,10 @@ class Backup:
         self.room_thread: Optional[threading.Thread] = None
         self.rooming: Dict = {"running": False, "done": 0, "count": 0}     # Make room, while it works
         self.made: Optional[Dict] = None                                    # what the last Make room now did
+        self._stop_check = threading.Event()
+        self.check_thread: Optional[threading.Thread] = None
+        self.checking: Dict = {"running": False, "done": 0, "count": 0}    # Check my backup, while it works
+        self.checked_now: Optional[Dict] = None                             # what the last Check my backup found
 
     def _battery(self):
         p = self.power()
@@ -376,6 +423,14 @@ class Backup:
             out["kinds"] = "memories"
         if out["room"] not in ROOM_RULES:
             out["room"] = "never"
+        for key in ("since", "checkedAt", "damaged", "lost", "cannot"):
+            if not isinstance(out[key], int) or isinstance(out[key], bool) or out[key] < 0:
+                out[key] = 0
+        for key in ("lostNames", "cannotNames"):
+            names = out[key] if isinstance(out[key], list) else []
+            out[key] = [n for n in names if isinstance(n, str)][:3]
+        if out["cannotWhy"] not in ("fat32", "denied"):
+            out["cannotWhy"] = ""
         return out
 
     def _save(self, **changes) -> Dict:
@@ -394,7 +449,9 @@ class Backup:
                 raise MoveError("choose a drive first")
             new["driveId"] = did
             if did != s["driveId"]:
-                new.update({"lastTry": 0, "lastOk": 0, "failures": 0, "wait": "", "safe": 0, "waiting": 0})
+                new.update({"lastTry": 0, "lastOk": 0, "failures": 0, "wait": "", "safe": 0, "waiting": 0,
+                            "since": int(self.clock()), "checkedAt": 0, "damaged": 0, "lost": 0, "lostNames": [],
+                            "cannot": 0, "cannotWhy": "", "cannotNames": []})
         folders, added = list(s["folders"]), list(s["added"])
         mine = {a["path"] for a in added}
         if "folders" in changes and isinstance(changes["folders"], list):
@@ -437,7 +494,10 @@ class Backup:
             if key in changes:
                 new[key] = bool(changes[key])
         if new.get("on") and not s["on"]:
-            new.update({"lastTry": 0, "failures": 0, "wait": ""})      # switched on: the first run is due now
+            # switched on: the first run is due now, and "not backed up for N days" counts from here
+            new.update({"lastTry": 0, "failures": 0, "wait": "", "since": int(self.clock())})
+        if changes.get("ack"):
+            new.update({"damaged": 0, "lost": 0, "lostNames": []})     # the person pressed OK on the damaged notice
         if new.get("on", s["on"]) and not new.get("driveId", s["driveId"]):
             raise MoveError("choose a drive first")
         if self.agent and new.get("on") and not s["on"]:
@@ -606,6 +666,7 @@ class Backup:
         wait = ""
         waiting = s["waiting"]
         safe = s["safe"]
+        cannot: Dict = {}            # the cannot keys, once a run has tried every file it picked
         try:
             dest, pw = self._open(rec)
             try:
@@ -620,24 +681,50 @@ class Backup:
             files = [new_file(found[i][0], found[i][1], self.home, self.device,
                               relative=self.relative_in_backup(found[i][0], s)) for i in pick]
             waiting = len(files)
-            if files:
+            if not files:
+                cannot = {"cannot": 0, "cannotWhy": "", "cannotNames": []}
+            else:
                 may = None if force else (lambda: M.auto_may_run(self.conditions(rec)))
                 self.mover.keep_awake = bool(self.power().get("charging"))
                 self.mover.start_backup(rec, pw, self.device, files, may_run=may)
                 self.mover.wait()
                 job = self.mover.job or {}
+                ended = [f for f in job.get("files", []) if f["state"] in ("failed", "skipped")]
+                # What a run counts (SPEC.md "Files that cannot be backed up"): a file too big for the drive's format,
+                # or one the app may not read, cannot be backed up, and says so, but it does not make the run a failed
+                # one, which would soon read "Not backed up for 8 days" while everything else is copied. A file that
+                # went away is nothing to do; one that changed while it was copied simply waits for the next run.
+                lasting, gone = [], 0
+                for f in ended:
+                    reason = f.get("reason")
+                    if M.cannot_why(reason):
+                        lasting.append(f)
+                    elif reason == GONE:
+                        gone += 1
+                    elif reason != CHANGED:
+                        failed += 1
                 copied = sum(1 for f in job.get("files", []) if f["state"] == "done")
-                failed = sum(1 for f in job.get("files", []) if f["state"] in ("failed", "skipped"))
                 wait = self.mover.left
                 if not wait and job.get("status") == "failed":
                     wait = "wait_drive"
-                waiting = len(files) - copied
+                waiting = max(0, len(files) - copied - len(lasting) - gone)
+                if job.get("status") == "done" and not wait:
+                    whys = {M.cannot_why(f.get("reason")) for f in lasting}
+                    cannot = {"cannot": len(lasting), "cannotWhy": whys.pop() if len(whys) == 1 else "",
+                              "cannotNames": [f.get("name") or os.path.basename(f["source"]) for f in lasting][:3]}
             final = self.mover._index if (files and self.mover._index) else index
-            safe = len(final["files"])
+            safe = sum(1 for e in final["files"] if not M.is_damaged(e))
             self._remember_kept(rec, self._kept(final, s, rec))
             if not wait and s["room"] != "never":
                 may = None if force else (lambda: M.auto_may_run(self.conditions(rec)) == "")
                 room = self.make_room(rule=s["room"], may_run=may).get("bytes", 0)
+            if not wait:
+                may = None if force else (lambda: M.auto_may_run(self.conditions(rec)) == "")
+                # By the clock as the copying ended, so the check never reads back what this run has just copied.
+                after = self._after_run(rec, s, int(self.clock()), last_ok=s["lastOk"] if failed else now,
+                                        check=not force, may_run=may)
+                if after is not None:
+                    safe = after            # as the check left the index: a copy it put aside is no longer counted
         except (SignIn, AskCert, AskPlain, CertChanged):
             wait = "sign_in"
         except MoveError:
@@ -649,12 +736,13 @@ class Backup:
 
         if wait in SOFT_WAITS:
             # The charger was pulled, a move took over...: not a failure, and the next wake may carry straight on.
-            self._save(wait=wait, safe=safe, waiting=waiting)
+            self._save(wait=wait, safe=safe, waiting=waiting, **cannot)
         elif wait or failed:
-            self._save(wait=wait, safe=safe, waiting=waiting, lastTry=now, failures=s["failures"] + 1)
+            self._save(wait=wait, safe=safe, waiting=waiting, lastTry=now, failures=s["failures"] + 1, **cannot)
         else:
-            self._save(wait="", safe=safe, waiting=0, lastTry=now, lastOk=now, failures=0)
-        return {"ran": True, "wait": wait, "copied": copied, "failed": failed, "room": room}
+            self._save(wait="", safe=safe, waiting=waiting, lastTry=now, lastOk=now, failures=0, **cannot)
+        return {"ran": True, "wait": wait, "copied": copied, "failed": failed, "room": room,
+                "cannot": cannot.get("cannot", s["cannot"])}
 
     def start_now(self, force: bool = True) -> Dict:
         """Back up now, from the screen: runs in the background of the app; status() shows how far it is.
@@ -668,11 +756,14 @@ class Backup:
         """Make room now, from the screen: every original that is safe on the drive, each copy compared with its
         original first. Works in the background; status() shows how far it is and, afterwards, what it made."""
         if self.running():
-            raise MoveError("ARK Cleanup is busy with the backup; try again in a moment")
+            raise MoveError(BUSY)
 
         def work():
             if not self.lock.acquire(blocking=False):
-                self.made = {"removed": 0, "bytes": 0, "error": "busy"}
+                self.made = {"removed": 0, "bytes": 0, "error": BUSY}
+                self.rooming = {"running": False, "done": 0, "count": 0}
+                if done:
+                    done()
                 return
             try:
                 self.made = self.make_room(everything=True)
@@ -699,17 +790,20 @@ class Backup:
         return self.made
 
     def running(self) -> bool:
-        return bool(self.thread and self.thread.is_alive()) or bool(self.room_thread and self.room_thread.is_alive())
+        return any(t is not None and t.is_alive() for t in (self.thread, self.room_thread, self.check_thread))
 
     def shutdown(self, timeout: float = 10.0) -> None:
         """The app is quitting: leave the backup where it is. Its journal stays, and the next run carries on."""
         self._stop_restore.set()
         self._stop_room.set()
+        self._stop_check.set()
         self.mover.shutdown(timeout)
-        if self.room_thread:
-            self.room_thread.join(timeout)
+        for t in (self.room_thread, self.check_thread):
+            if t:
+                t.join(timeout)
 
-    def status(self) -> Dict:
+    def status(self, hour12: bool = False) -> Dict:
+        """Everything the screen shows. hour12: the person's Mac writes times as "7:42 PM" (said_when)."""
         s = self.settings()
         rec = self.mover.drives.get(s["driveId"]) if s["driveId"] else None
         label = (rec or {}).get("label", "")
@@ -723,7 +817,11 @@ class Backup:
         out["deviceFolder"] = M.device_folder(self.device)
         job = self.mover.job if out["running"] else None
         out["made"] = self.made
-        if self.rooming.get("running") and self.rooming.get("count"):
+        if self.checking.get("running") and self.checking.get("count"):
+            out["text"] = "Checking: %d of %d" % (self.checking["done"], self.checking["count"])
+        elif self.checking.get("running"):
+            out["text"] = ""
+        elif self.rooming.get("running") and self.rooming.get("count"):
             out["text"] = "Making room: %d of %d" % (self.rooming["done"], self.rooming["count"])
         elif self.rooming.get("running"):
             out["text"] = "Making room…"
@@ -741,7 +839,377 @@ class Backup:
             out["text"] = ""
         out["agent"] = agent_path(self.home).is_file()
         out["uploading"] = len(self.mover.releases.waiting())
+        # The one plain answer the screen opens with (SPEC.md "Is everything safe?"), in movecore's words.
+        now = int(self.clock())
+        job = "check" if self.checking.get("running") else "room" if self.rooming.get("running") else "backup"
+        code = M.backup_health({"on": s["on"], "drive": bool(rec), "running": out["running"], "now": now,
+                                "lastOk": s["lastOk"], "since": s["since"], "waiting": s["waiting"], "wait": s["wait"],
+                                "damaged": s["damaged"], "lost": s["lost"], "cannot": s["cannot"]})
+        days = M.health_days(now, s["lastOk"], s["since"])
+        words = M.health_words(code, {
+            "device": DEVICE_WORD, "drive": label, "days": days, "waiting": s["waiting"], "safe": s["safe"],
+            "when": said_when(s["lastOk"], now, hour12),
+            "auto": AUTO_TEXT.get(s["wait"], "").replace("{drive}", label or "the drive"), "wait": s["wait"],
+            "job": job, "progress": out["text"] if out["running"] else "",
+            "damaged": s["damaged"], "lost": s["lost"], "names": s["lostNames"],
+            "cannot": s["cannot"], "why": s["cannotWhy"], "cannotNames": s["cannotNames"]})
+        out.update({"health": code, "days": days, "headline": words["headline"], "sentence": words["sentence"],
+                    "button": words["button"], "since": s["since"], "damaged": s["damaged"], "lost": s["lost"],
+                    "cannot": s["cannot"], "checkedAt": s["checkedAt"],
+                    "checkedWhen": said_when(s["checkedAt"], now, hour12),
+                    "checking": dict(self.checking), "checked": self.checked_now})
+        out.update(self.family(rec, now, hour12))
+        media = default_folders(self.home)
+        # "Photos and videos" with a folder that is not one for photos: say that its papers are not being copied.
+        out["mixed"] = s["kinds"] == "memories" and any(not any(_inside(f, m) for m in media) for f in s["folders"])
         return out
+
+    # -- everyone on the drive, and the room that is left (SPEC.md "Everyone on the drive", "Room on the drive")
+    def family(self, rec: Optional[dict], now: int, hour12: bool = False) -> Dict:
+        """Who backs up to the drive, as the last run that reached it found them, and how long its room will last.
+        familyWhen is when that was, said for "As of {when}." (movecore.as_of)."""
+        note = read_json(self.dir / "family.json", {})
+        if (not rec or not isinstance(note, dict) or note.get("driveId") != rec.get("id")
+                or not isinstance(note.get("folders"), list)):
+            return {"family": [], "familyAt": 0, "familyWhen": "", "runway": M.runway(-1, 0)}
+        folders = [f for f in note["folders"] if isinstance(f, dict) and isinstance(f.get("folder"), str)]
+        rows = M.family_rows(folders[:M.FAMILY_MAX], M.device_folder(self.device), now)
+        for r in rows:
+            r["line"] = M.family_line(r, DEVICE_WORD, human(r["bytes"]) if r["bytes"] >= 0 else "",
+                                      said_when(r["lastOk"], now, hour12))
+        free = note.get("free")
+        if not isinstance(free, int) or isinstance(free, bool):
+            free = -1
+        recent = sum(r["recent"] for r in rows if r["recent"] > 0)
+        at = note.get("at")
+        at = at if isinstance(at, int) and not isinstance(at, bool) and at > 0 else 0
+        return {"family": rows, "familyAt": at, "familyWhen": M.as_of(said_when(at, now, hour12)),
+                "runway": M.runway(free, recent, rec.get("label") or "")}
+
+    @staticmethod
+    def _read_status(dest, folder: str) -> Optional[dict]:
+        """A device's status file from the drive, when it is small enough to be one and holds an object. It is a file
+        on a drive: what it says is shown (through movecore.family_rows), never acted on."""
+        rel = M.ROOT + "/" + folder + "/" + M.STATUS
+        try:
+            if not 0 < dest.size(rel) <= M.STATUS_MAX_BYTES:
+                return None
+            data = json.loads(dest.read_text(rel) or "null")
+        except (ValueError, MoveError, OSError, RecursionError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _after_run(self, rec: dict, s: Dict, now: int, last_ok: int, check: bool,
+                   may_run: Optional[Callable[[], bool]] = None) -> Optional[int]:
+        """What a run that reached the drive does once the copying is done (SPEC.md "After the copying"): it reads a
+        few copies back when a check is due, leaves this Mac's status for the others who back up to the drive, notes
+        who they are and how much room is left, and makes sure the drive explains itself. None of it can fail the
+        run: whatever goes wrong here is simply tried again at the next one.
+
+        now: the time the copying ended (the check goes by it, so it never reads back what this run just copied).
+        Returns the copies the index holds that are not marked damaged, as the check left it (the run's "safe"), or
+        None when it did not get that far."""
+        work = self.mover.work
+        if not work.acquire():
+            return None
+        dest = None
+        safe: Optional[int] = None
+        try:
+            try:
+                dest, _pw = self._open(rec)
+                index = read_index(dest, self.device)
+            except Exception:           # never the run's problem
+                return None
+            if check and (now < s["checkedAt"] or now - s["checkedAt"] >= M.CHECK_EVERY):
+                self.checking = {"running": True, "done": 0, "count": 0}     # the screen says "Checking your backup"
+                try:
+                    found = self._check(dest, rec, index, now, M.CHECK_FILES, M.CHECK_BYTES, may_run)
+                except Exception:
+                    found = {"gone": False}
+                finally:
+                    self.checking = {"running": False, "done": 0, "count": 0}
+                if found.get("gone"):
+                    return None         # the drive went away while it was read: nothing more to do there now
+            safe = sum(1 for e in index["files"] if not M.is_damaged(e))
+            own = M.device_folder(self.device)
+            totals = M.index_totals(index["files"], now * 1000)
+            mine = {"app": "ARK Cleanup", "v": 1, "device": self.device, "system": SYSTEM, "files": totals["files"],
+                    "bytes": totals["bytes"], "recent": totals["recent"], "lastOk": iso_of(last_ok), "written": now_iso()}
+            try:
+                # Written only when it says something new, or once a day: an idle run leaves the drive untouched.
+                old = self._read_status(dest, own)
+                if (old is None or any(old.get(k) != mine[k] for k in ("device", "system", "files", "bytes"))
+                        or M.iso_seconds(mine["lastOk"]) - M.iso_seconds(old.get("lastOk")) >= M.DAY_S):
+                    dest.write_text(M.ROOT + "/" + own + "/" + M.STATUS, json_text(mine))
+            except Exception:
+                pass
+            try:
+                # Everyone on the drive, as this run finds them: this Mac and at most FAMILY_MAX - 1 others, in the
+                # order the screen lists them. Only from the drive this backup was set up with, while it answers.
+                if read_marker(dest) == rec["id"]:
+                    others = sorted((n for n in dest.list_dirs(M.ROOT) if n and not n.startswith(".") and n != own),
+                                    key=M._folder_order)[:M.FAMILY_MAX - 1]
+                    folders = [{"folder": own, "status": mine}] + [
+                        {"folder": n, "status": self._read_status(dest, n)} for n in others]
+                    write_json(self.dir / "family.json", {"v": 1, "driveId": rec["id"], "at": now, "free": dest.free(),
+                                                          "folders": folders})
+            except Exception:
+                pass
+            try:
+                ensure_readme(dest)
+            except Exception:
+                pass
+        finally:
+            if dest is not None:
+                dest.close()
+            work.release()
+        return safe
+
+    # -- check my backup (SPEC.md "Check my backup")
+    def _copy_state(self, dest, rec: dict, full: str, e: dict) -> str:
+        """"intact", "damaged" or "skip" for one copy on the drive, against what the index recorded when it was made
+        (its length and SHA-256). Only a file counts as a copy: a folder or anything else in its place is none.
+
+        A copy counts as damaged only when two looks in a row disagree with the record, and the drive still answers
+        and still holds the marker of the drive this backup was set up with (a drive that went away, or another drive
+        in its place, shows no copies at all: DriveGone, and nothing is called damaged). "skip": it cannot be looked
+        at just now (a read the drive refused), or it is a cloud folder's copy the sync app has made online-only and
+        does not say is in the cloud. One it says is uploaded is taken on its word, as Make room takes it: reading
+        it would download it again. _Stopped: a move asked for the drive, or the app is quitting."""
+        for _look in (1, 2):
+            try:
+                size = dest.size(full)
+                if size >= 0 and not dest.is_file(full):
+                    size = -1                                   # a folder where the copy should be: no copy
+                if size != e["size"]:
+                    continue
+                if isinstance(dest, CloudDest):
+                    local = dest.local_path(full)
+                    if is_placeholder(os.lstat(local)):
+                        return "intact" if cloud_uploaded([local])[0] is True else "skip"
+                h, got = hashlib.sha256(), 0
+                for b in dest.read(full, 0):
+                    if self._stop_check.is_set() or self.mover.work.asked():
+                        raise _Stopped()
+                    h.update(b)
+                    got += len(b)
+                    if got > e["size"]:
+                        break
+                if got == e["size"] and h.hexdigest() == e["sha256"].lower():
+                    return "intact"
+            except DriveGone:
+                raise
+            except (SignIn, AskCert, AskPlain, CertChanged):
+                raise DriveGone()               # it wants to be signed in again: nothing more can be read there now
+            except (MoveError, OSError):
+                return "skip"
+        try:
+            if read_marker(dest) != rec["id"]:
+                raise DriveGone()
+        except (MoveError, OSError):
+            raise DriveGone()
+        return "damaged"
+
+    def _original(self, dest, full: str, e: dict, s: Dict) -> str:
+        """Where the original of a damaged copy stands. "here": a file is at its place, so nothing is lost while the
+        drive's copy is made again. "gone": nothing is there, in a place that is (the drive had the only copy; also
+        when the index names no place, or the "copy" is the original itself). "unknown": it cannot be told just now
+        (this Mac may not look there, or it was on a disk that is not connected): the copy is left for next time."""
+        src = e.get("source")
+        if not isinstance(src, str) or not os.path.isabs(src):
+            return "gone"
+        try:
+            st = os.lstat(src)
+        except (FileNotFoundError, NotADirectoryError):
+            return "unknown" if self._unplugged(src, s) else "gone"
+        except OSError:
+            return "unknown"
+        try:
+            if dest.is_original(full, src):
+                return "gone"
+        except (MoveError, OSError):
+            return "unknown"
+        return "here" if stat.S_ISREG(st.st_mode) else "gone"
+
+    @staticmethod
+    def _unplugged(src: str, s: Dict) -> bool:
+        """Was this file on a disk that is not connected now: inside an added folder that is not here, or on a disk
+        under /Volumes that is not mounted?"""
+        if any(_inside(src, a["path"]) and not os.path.isdir(a["path"]) for a in s["added"]):
+            return True
+        parts = src.split(os.sep)
+        return len(parts) > 3 and parts[1] == "Volumes" and not os.path.isdir(os.sep.join(parts[:3]))
+
+    @staticmethod
+    def _put_aside(dest, full: str) -> None:
+        """Move a copy that reads wrong out of the way, under movecore.damaged_name, so the good copy the next backup
+        makes can have its name. Only a file is ever moved, and nothing is ever deleted from the drive here. A copy
+        that is gone, or a drive that refuses, leaves things as they are (the new copy then becomes "name (2)")."""
+        folder, _, name = full.rpartition("/")
+        try:
+            if not dest.is_file(full):
+                return
+            for n in range(1, 10):
+                aside = folder + "/" + M.damaged_name(name, n)
+                if dest.size(aside) < 0:
+                    dest.rename(full, aside)
+                    return
+        except (MoveError, OSError):
+            pass
+
+    def _check(self, dest, rec: dict, index: dict, now: int, max_files: int, max_bytes: int,
+               may_run: Optional[Callable[[], bool]] = None) -> Dict:
+        """Read copies back from the drive, those left alone longest first (movecore.check_candidates and
+        check_pick), and compare each with what the index recorded (SPEC.md "Check my backup").
+
+        An intact copy gets "checked". A damaged one: when its original is here and is a file the backup copies, the
+        copy is put aside and leaves the index, so the next backup copies the original again (counted "damaged");
+        when its original is here but no longer backed up, the entry is marked "damaged" and stays (also counted
+        "damaged": nothing is lost); when its original is gone, the entry is marked "damaged" and the file counted
+        "lost", by name. A marked entry no longer counts as a copy anywhere (movecore.is_damaged). When the
+        original cannot be told, the copy is skipped, as are copies that cannot be read just now; they come first
+        again next time. Nothing here removes an original or deletes anything on the drive.
+
+        It stops between files when the conditions no longer hold (may_run), and within a file when a move asks for
+        the drive or the app quits. Its findings are kept only while the backup still has this drive, and checkedAt
+        moves on only when it went through everything it picked. Returns {"checked", "damaged", "lost", "skipped",
+        "names", "complete", "gone"}; gone: the drive went away while it was read."""
+        devdir = M.ROOT + "/" + M.device_folder(self.device)
+        s = self.settings()
+        avoid = [rec["path"]] if rec.get("kind") in ("folder", "cloud") else []
+        first: Dict[str, dict] = {}
+        for e in index["files"]:
+            r = e.get("remote")
+            if isinstance(r, str) and r not in first:
+                first[r] = e
+        pick = M.check_pick(M.check_candidates(index["files"]), now * 1000, max_files, max_bytes)
+        out: Dict = {"checked": 0, "damaged": 0, "lost": 0, "skipped": 0, "names": [], "complete": False,
+                     "gone": False}
+        self.checking = dict(self.checking, done=0, count=len(pick))
+        stamp, dirty, stopped = iso_of(now), 0, False
+        for remote in pick:
+            if self._stop_check.is_set() or self.mover.work.asked() or (may_run is not None and not may_run()):
+                stopped = True
+                break
+            e = first[remote]
+            full = devdir + "/" + remote
+            try:
+                state = self._copy_state(dest, rec, full, e)
+                where = self._original(dest, full, e, s) if state == "damaged" else ""
+                if state == "skip" or where == "unknown":
+                    out["skipped"] += 1
+                elif state == "intact":
+                    e["checked"] = stamp
+                    out["checked"] += 1
+                    dirty += 1
+                elif where == "here" and would_back_up(e["source"], s["folders"], avoid, s["kinds"]):
+                    self._put_aside(dest, full)
+                    index["files"] = [x for x in index["files"] if x is not e]
+                    out["checked"] += 1
+                    out["damaged"] += 1
+                    dirty += 1
+                else:
+                    e["damaged"] = stamp
+                    out["checked"] += 1
+                    dirty += 1
+                    if where == "here":
+                        out["damaged"] += 1
+                    else:
+                        out["lost"] += 1
+                        out["names"].append(remote.rsplit("/", 1)[-1])
+            except _Stopped:
+                stopped = True
+                break
+            except DriveGone:
+                out["skipped"] += 1
+                stopped = out["gone"] = True
+                break
+            except Exception:            # one entry the index got wrong never stops the check
+                out["skipped"] += 1
+            finally:
+                self.checking["done"] = self.checking.get("done", 0) + 1
+            if dirty >= 20:
+                self._write_index(dest, index)
+                dirty = 0
+        if dirty:
+            try:
+                self._write_index(dest, index)
+            except (MoveError, OSError):
+                pass                     # what was found is still said; the copies are simply read again next time
+        out["complete"] = not stopped
+        now_s = self.settings()
+        if now_s["driveId"] == rec["id"] and (out["damaged"] or out["lost"] or out["complete"]):
+            changes = {"damaged": now_s["damaged"] + out["damaged"], "lost": now_s["lost"] + out["lost"],
+                       "lostNames": (out["names"] + now_s["lostNames"])[:3]}
+            if out["complete"]:
+                changes["checkedAt"] = now
+            self._save(**changes)
+        return out
+
+    def check_now(self, max_files: int = M.CHECK_NOW_FILES, max_bytes: int = M.CHECK_NOW_BYTES) -> Dict:
+        """Check my backup, as the person asked for it: a bigger helping than an automatic run takes. Returns what
+        it found and the sentence that says so."""
+        s = self.settings()
+        rec = self._drive(s["driveId"])
+        if rec is None:
+            raise MoveError("choose a drive first")
+        work = self.mover.work
+        if not work.acquire():
+            raise MoveError("ARK Cleanup is busy with another move; try again in a moment")
+        try:
+            dest, _pw = self._open(rec)
+            try:
+                out = self._check(dest, rec, read_index(dest, self.device), int(self.clock()), max_files, max_bytes)
+            finally:
+                dest.close()
+        finally:
+            work.release()
+        out["text"] = M.check_text(out["checked"], out["damaged"] + out["lost"], rec.get("label") or "",
+                                   out["skipped"])
+        return out
+
+    def start_check(self) -> Dict:
+        """Check my backup, from the screen: works in the background; status() shows how far it is and, afterwards,
+        what it found. Copies that were put aside are made again straight away."""
+        if self.running():
+            raise MoveError(BUSY)
+
+        def failed(reason: str) -> Dict:
+            return {"checked": 0, "damaged": 0, "lost": 0, "skipped": 0, "names": [], "text": "", "error": reason}
+
+        def work():
+            if not self.lock.acquire(blocking=False):
+                self.checked_now = failed(BUSY)
+                if self.checking is mine:   # a check already under way keeps showing how far it is
+                    self.checking = {"running": False, "done": 0, "count": 0}
+                return
+            try:
+                self.checking = {"running": True, "done": 0, "count": 0}
+                found = self.check_now()
+                if found["damaged"] and not self._stop_check.is_set():
+                    self._run(force=True)
+                self.checked_now = found
+            except MoveError as e:
+                self.checked_now = failed(e.reason)
+            except Exception as e:      # the screen must never wait on a job that silently died
+                self.checked_now = failed(str(e) or e.__class__.__name__)
+            finally:
+                self.checking = {"running": False, "done": 0, "count": 0}
+                self.lock.release()
+
+        self.checked_now = None
+        self._stop_check.clear()
+        mine = {"running": True, "done": 0, "count": 0}
+        if not self.checking.get("running"):
+            self.checking = mine
+        self.check_thread = threading.Thread(target=work, name="ark-cleanup-check", daemon=True)
+        self.check_thread.start()
+        return self.status()
+
+    def wait_check(self, timeout: Optional[float] = None) -> Optional[Dict]:
+        if self.check_thread:
+            self.check_thread.join(timeout)
+        return self.checked_now
 
     def _shown(self, path: str) -> str:
         h = str(self.home).rstrip("/") + "/"
@@ -755,13 +1223,14 @@ class Backup:
         out = []
         for e in index["files"]:
             src = e.get("source")
-            if not e.get("kept") or not isinstance(src, str) or not sound_remote(e.get("remote")):
+            if not e.get("kept") or not isinstance(src, str) or not sound_remote(e.get("remote")) or M.is_damaged(e):
                 continue
             try:
                 st = os.lstat(src)
-            except OSError:
+            except (OSError, ValueError):   # ValueError: a name from the index that no path can hold
                 continue
-            if st.st_size == e.get("size") and mtime_ms(st) == e.get("mtime") and would_back_up(src, s["folders"], avoid):
+            if (st.st_size == e.get("size") and mtime_ms(st) == e.get("mtime")
+                    and would_back_up(src, s["folders"], avoid, s["kinds"])):
                 out.append(e)
         return out
 
@@ -801,7 +1270,7 @@ class Backup:
         for e in files or []:
             try:
                 st = os.lstat(e["source"])
-            except (OSError, KeyError, TypeError):
+            except (OSError, KeyError, TypeError, ValueError):
                 continue
             if st.st_size == e.get("size") and mtime_ms(st) == e.get("mtime"):
                 n += 1
@@ -894,7 +1363,7 @@ class Backup:
 
     def _write_index(self, dest, index: dict) -> None:
         rel = M.ROOT + "/" + M.device_folder(self.device) + "/" + M.INDEX
-        dest.write_text(rel, json.dumps(index, ensure_ascii=False, indent=1))
+        dest.write_text(rel, json_text(index, indent=1))
 
     def _remember_kept(self, rec: dict, kept: List[dict]) -> None:
         """A small local note of what is backed up and still here, so the screen can say what Make room now would
@@ -934,8 +1403,10 @@ class Backup:
         if not isinstance(index, dict) or not isinstance(index.get("files"), list):
             return None
         def sound(e) -> bool:
+            # A copy Check my backup marked damaged is no copy (movecore.is_damaged): it is neither offered nor
+            # brought back, so the newest copy that is not damaged stands for its file.
             return (isinstance(e, dict) and sound_remote(e.get("remote")) and isinstance(e.get("size"), int)
-                    and isinstance(e.get("mtime"), int) and e["size"] >= 0)
+                    and isinstance(e.get("mtime"), int) and e["size"] >= 0 and not M.is_damaged(e))
 
         index["files"] = [e for e in index["files"] if sound(e)]
         return index
@@ -992,7 +1463,11 @@ class Backup:
             picks = set(M.restore_pick(index["files"]))
             todo = []
             for e in sorted((e for e in index["files"] if e["remote"] in picks), key=lambda e: e["remote"]):
-                target = self._free_target(self.restore_target(e, own), e)
+                try:
+                    target = self._free_target(self.restore_target(e, own), e)
+                except ValueError:          # a name from the index that no path on this Mac can hold
+                    st["failed"] += 1
+                    continue
                 if target is None:
                     st["already"] += 1
                 else:
@@ -1011,7 +1486,7 @@ class Backup:
                     self._restore_one(dest, M.ROOT + "/" + folder + "/" + e["remote"], e, target)
                     st["done"] += 1
                     st["bytes"] += e["size"]
-                except (MoveError, OSError):
+                except (MoveError, OSError, ValueError):     # one entry the index got wrong stops nothing
                     st["failed"] += 1
             st["status"] = "done"
         except MoveError as e:

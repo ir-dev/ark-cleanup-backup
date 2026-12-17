@@ -182,6 +182,43 @@ public static class MoveWords
         _ => "",
     };
 
+    // The third round (SPEC.md "Wording", from "Restore: choosing the drive" down; "A backup a family can live with").
+    // The answer the backup opens with, a row of Everyone on the drive, what a check found and the room line are rules
+    // (MoveCore.HealthWords, FamilyLine, CheckText, Runway): BackupStatus carries them ready-made.
+    /// <summary>{system}: what this app writes into its status file on the drive.</summary>
+    public const string SystemName = "Windows";
+    public const string RestoreChoose = "Choose the drive your files are on.";
+    public const string BackupChoosingText = "ARK Cleanup copies new photos and videos there and checks every copy. Nothing is removed from this PC.";
+    /// <summary>Signing in again found another drive at the backup drive's address (SPEC.md "Signing in again proves the drive").</summary>
+    public static string NotTheDriveTitle(string drive) => $"This is not {(drive.Length > 0 ? drive : "your drive")}";
+    public static string NotTheDriveText(string drive) =>
+        $"Another drive answers at its address. ARK Cleanup backs up only to the drive it was set up with. If you replaced {(drive.Length > 0 ? drive : "the drive")}, choose the new one with Change.";
+    public const string BackupKindsHint = "Only photos and videos are copied from these folders. To include documents too, choose Everything in these folders.";
+    public const string BackupKeepOne = "Keep at least one folder ticked.";
+    /// <summary>The answer's buttons that are not words of their own elsewhere (<see cref="MoveCore.HealthWords"/> writes them; also <see cref="BackupNow"/> and <see cref="SignIn"/>).</summary>
+    public const string SetUpBackup = "Set up backup";
+    public const string Ok = "OK";
+    /// <summary>What the Back up now button says while a backup runs.</summary>
+    public const string BackupNowRunning = "Backing up…";
+    public const string CheckButton = "Check my backup";
+    public static string CheckRunning(int done, int n) => $"Checking: {done} of {n}";
+    public static string CheckLast(string when) => $"Last checked {when}.";
+    /// <summary>A check that could not run (SPEC.md's wording table, "Check: progress and result").</summary>
+    public static string CheckFailed(string reason) => $"Could not check your backup: {reason}.";
+    /// <summary>A check or Make room now that could not start because a move or a backup has the drive (BusyWithBackup is SPEC.md's).</summary>
+    public const string BusyWithMove = "ARK Cleanup is busy with another move; try again in a moment";
+    public const string BusyWithBackup = "ARK Cleanup is busy with the backup; try again in a moment";
+    public const string ChooseDriveFirst = "choose a drive first";
+    public const string ReasonSignIn = "the user name or password was not accepted";
+    public static string EveryoneTitle(string? drive) => $"Everyone on {DriveOrNone(drive)}";
+    public static string EveryoneAsOf(string when) => $"As of {when}.";
+    public static string EveryoneAlone(string? drive) => $"Other phones and computers at home can back up to {DriveOrNone(drive)} too. Each gets its own folder and shows up here.";
+    public static string RoomNowButton(long size) => $"Make room now ({Format.Bytes(size)})";
+    public static string RoomNowAsk(int n, long size, string? drive) =>
+        $"Remove {n} files ({Format.Bytes(size)}) from this PC? Each one is safe on {DriveOrNone(drive)}, and ARK Cleanup checks its copy again first. You can bring any of them back.";
+    public const string RoomNowNothing = "Nothing could be removed just now.";
+    public static string RoomNowFailed(string reason) => $"Could not make room: {reason}.";
+
     // Make room by itself.
     public const string RoomTitle = "Make room by itself";
     public const string RoomNever = "Keep everything on this PC";
@@ -204,15 +241,23 @@ public static class MoveWords
     public static string RestoreProgress(int done, int n) => $"Bringing back {done} of {n}";
     public static string RestoreDone(int n) => n == 1 ? "Brought back 1 file" : $"Brought back {n} files";
     public static string RestoreAlreadyHere(int k) => $"{k} were already here.";
+    // Not in SPEC.md's table (with RestoreNothing, RestoreFailed and RestoreOther below): as the Mac's screen says them.
+    public const string RestoreLooking = "Looking…";
+    /// <summary>After a row's "{device folder} · {n} files · {size}" when the folder is this PC's own.</summary>
+    public const string RestoreOwn = "from this PC";
+    /// <summary>The title when nothing could be brought back (no room, the drive went away, or the busy words).</summary>
+    public const string RestoreNothingBack = "Nothing was brought back";
 
     // Reasons, after "Couldn't move: " or "Skipped: ".
     public const string ReasonFull = "the drive is full";
-    public const string ReasonFat = "it is over 4 GB and the drive's format (FAT32) cannot hold it";
+    /// <summary>A file that cannot be backed up (<see cref="MoveCore.CannotWhy"/>: "fat32").</summary>
+    public const string ReasonFat = MoveCore.Fat32Reason;
     public const string ReasonChanged = "the file changed while it was being moved";
     public const string ReasonMismatch = "the copy on the drive did not match";
     public const string ReasonGone = "the drive stopped answering";
     public const string ReasonRejected = "the drive would not accept it";
-    public const string ReasonUnreadable = "ARK Cleanup is not allowed to read it";
+    /// <summary>A file that cannot be backed up (<see cref="MoveCore.CannotWhy"/>: "denied").</summary>
+    public const string ReasonUnreadable = MoveCore.DeniedReason;
     public const string ReasonMissing = "it is no longer here";
     /// <summary>Windows only: another app holds the file (the app's existing removal wording).</summary>
     public const string ReasonInUse = "it is in use by an app that is open";
@@ -281,6 +326,8 @@ public static class MoveWords
 
     // Windows only: plain words the shared table leaves to each app (second round).
     public const string BackupChooseDrive = "Choose a drive";
+    /// <summary>Its place in the navigation rail (the screen itself is titled <see cref="BackupTitle"/>).</summary>
+    public const string BackupNav = "Backup";
     public const string BackupChange = "Change";
     public const string BackupNoDrive = "No drive chosen yet";
     public const string BackupRemoveFolder = "Remove";

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -41,19 +43,30 @@ public sealed record DriveMarker
 
 /// <summary>
 /// One file in the drive's ARK Cleanup/&lt;device&gt;/.ark-index.json. Another app (or a later version) may have written
-/// the entry: nothing is required, and keys this version does not know are kept in <see cref="Extra"/> and written back.
+/// the entry: nothing is required, and keys this version does not know are kept in <see cref="Extra"/> and written back
+/// (among them what Check my backup noted: "checked" and "damaged", <see cref="MoveCore.IsDamaged"/>). A text the
+/// entry does not have (or has as null) reads as "": the generated reader hands an init-only property null for a
+/// missing key, and one entry must never stop a run.
 /// </summary>
 public sealed record DriveIndexEntry
 {
     /// <summary>The path below the device folder, "/"-separated.</summary>
-    public string Remote { get; init; } = "";
-    public string Source { get; init; } = "";
+    [JsonConverter(typeof(DriveTextConverter))]
+    public string Remote { get => _remote; init => _remote = value ?? ""; }
+    private readonly string _remote = "";
+    [JsonConverter(typeof(DriveTextConverter))]
+    public string Source { get => _source; init => _source = value ?? ""; }
+    private readonly string _source = "";
     public long Size { get; init; }
     /// <summary>Milliseconds since 1970 (UTC).</summary>
     public long Mtime { get; init; }
-    public string Sha256 { get; init; } = "";
+    [JsonConverter(typeof(DriveTextConverter))]
+    public string Sha256 { get => _sha256; init => _sha256 = value ?? ""; }
+    private readonly string _sha256 = "";
     /// <summary>When the copy was checked (ISO 8601, UTC).</summary>
-    public string Moved { get; init; } = "";
+    [JsonConverter(typeof(DriveTextConverter))]
+    public string Moved { get => _moved; init => _moved = value ?? ""; }
+    private readonly string _moved = "";
     /// <summary>There (and true) only while the original was left on the device (a backup); dropped when the original is removed.</summary>
     public bool? Kept { get; init; }
     [JsonExtensionData]
@@ -65,6 +78,7 @@ public sealed record DriveIndex
 {
     public string App { get; init; } = "ARK Cleanup";
     public int V { get; init; } = 1;
+    [JsonConverter(typeof(DriveTextConverter))]
     public string Device { get; init; } = "";
     public List<DriveIndexEntry> Files { get; init; } = [];
     [JsonExtensionData]
@@ -197,8 +211,222 @@ public sealed record BackupSettings
     public int Safe { get; init; }
     /// <summary>Files still to copy.</summary>
     public int Waiting { get; init; }
+
+    // The third round (SPEC.md "A backup a family can live with"). A backup.json from before has none of these: they
+    // read as zeros and an empty list. A value that is not a whole number of 0 or more reads as 0, never as an error.
+
+    /// <summary>When the backup was turned on or given another drive (seconds since 1970): "not backed up for N days" counts from the later of this and <see cref="LastOk"/>.</summary>
+    [JsonConverter(typeof(LenientCountConverter))]
+    public long Since { get; init; }
+    /// <summary>When copies were last read back (Check my backup).</summary>
+    [JsonConverter(typeof(LenientCountConverter))]
+    public long CheckedAt { get; init; }
+    /// <summary>Copies a check found wrong and put aside, their originals still good, since the person last pressed OK.</summary>
+    [JsonConverter(typeof(LenientCountConverter))]
+    public long Damaged { get; init; }
+    /// <summary>Copies a check found wrong with no good original left, since the person last pressed OK.</summary>
+    [JsonConverter(typeof(LenientCountConverter))]
+    public long Lost { get; init; }
+    /// <summary>
+    /// Up to three file names of lost copies, the newest first, for the sentence. They come from a file on a drive: text,
+    /// never markup. Never null (see <see cref="Added"/>).
+    /// </summary>
+    [JsonConverter(typeof(LenientNamesConverter))]
+    public List<string> LostNames { get => _lostNames; init => _lostNames = value ?? []; }
+    private readonly List<string> _lostNames = [];
+    /// <summary>
+    /// Files the last run that tried every file it picked could not copy for a reason of their own
+    /// (<see cref="MoveCore.CannotWhy"/>: too big for FAT32, not allowed to read it). Not a failure: the backup still counts as finished.
+    /// </summary>
+    [JsonConverter(typeof(LenientCountConverter))]
+    public long Cannot { get; init; }
+    /// <summary>"fat32" or "denied" when every one of them has that reason; "" otherwise (and for anything else in the file).</summary>
+    [JsonConverter(typeof(LenientWhyConverter))]
+    public string CannotWhy { get => _cannotWhy; init => _cannotWhy = value ?? ""; }
+    private readonly string _cannotWhy = "";
+    /// <summary>Up to three of their file names, for the sentence. Text, never markup. Never null (see <see cref="Added"/>).</summary>
+    [JsonConverter(typeof(LenientNamesConverter))]
+    public List<string> CannotNames { get => _cannotNames; init => _cannotNames = value ?? []; }
+    private readonly List<string> _cannotNames = [];
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>Reads cannotWhy in backup.json: "fat32" or "denied", and "" for anything else (another text, a number, a list).</summary>
+public sealed class LenientWhyConverter : JsonConverter<string>
+{
+    public override bool HandleNull => true;
+
+    public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            if (reader.ValueTextEquals("fat32")) return "fat32";
+            if (reader.ValueTextEquals("denied")) return "denied";
+            return "";
+        }
+        reader.TrySkip();
+        return "";
+    }
+
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value is "fat32" or "denied" ? value : "");
+}
+
+/// <summary>
+/// A text in a drive's index (remote, source, sha256, moved, device), read and written back as it is. A name from a
+/// damaged or hand-made index, or a Windows name, may hold half a surrogate pair ("\ud800"), which no other reader of
+/// the app's JSON takes: such a name is read all the same, and written back as JSON's own \u escape, so one odd name
+/// never sets the whole index aside or stops it from being written (SPEC.md "Check my backup"; the Mac's json_text).
+/// </summary>
+public sealed class DriveTextConverter : JsonConverter<string>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String) throw new JsonException("Not text.");
+        try { return reader.GetString(); }
+        catch (InvalidOperationException) { }
+        byte[] raw = reader.HasValueSequence ? System.Buffers.BuffersExtensions.ToArray(reader.ValueSequence) : reader.ValueSpan.ToArray();
+        return Unescape(raw);
+    }
+
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+    {
+        if (!HasHalfPair(value)) { writer.WriteStringValue(value); return; }
+        writer.WriteRawValue(Escaped(value), skipInputValidation: true);
+    }
+
+    /// <summary>The text of a JSON string as it stands between its quotes, every escape undone, half surrogate pairs and all.</summary>
+    internal static string Unescape(ReadOnlySpan<byte> raw)
+    {
+        var sb = new StringBuilder(raw.Length);
+        int start = 0, i = 0;
+        while (i < raw.Length)
+        {
+            if (raw[i] != (byte)'\\') { i++; continue; }
+            sb.Append(Encoding.UTF8.GetString(raw[start..i]));
+            byte c = i + 1 < raw.Length ? raw[i + 1] : (byte)'\\';
+            if (c == (byte)'u' && i + 6 <= raw.Length)
+            {
+                int code = 0;
+                for (int k = i + 2; k < i + 6; k++) code = code * 16 + HexValue(raw[k]);
+                sb.Append((char)code);
+                i += 6;
+            }
+            else
+            {
+                sb.Append(c switch { (byte)'b' => '\b', (byte)'f' => '\f', (byte)'n' => '\n', (byte)'r' => '\r', (byte)'t' => '\t', _ => (char)c });
+                i += 2;
+            }
+            start = i;
+        }
+        if (start < raw.Length) sb.Append(Encoding.UTF8.GetString(raw[start..]));
+        return sb.ToString();
+    }
+
+    private static int HexValue(byte b) => b switch
+    {
+        >= (byte)'0' and <= (byte)'9' => b - '0',
+        >= (byte)'a' and <= (byte)'f' => b - 'a' + 10,
+        >= (byte)'A' and <= (byte)'F' => b - 'A' + 10,
+        _ => throw new JsonException("Not a \\u escape."),
+    };
+
+    /// <summary>Half a surrogate pair somewhere in the text?</summary>
+    internal static bool HasHalfPair(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { i++; continue; }
+            if (char.IsSurrogate(text[i])) return true;
+        }
+        return false;
+    }
+
+    /// <summary>The text as a JSON string, quotes included: control characters, quotes, backslashes and half surrogate pairs escaped; the rest as it is.</summary>
+    internal static string Escaped(string text)
+    {
+        var sb = new StringBuilder(text.Length + 16).Append('"');
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { sb.Append(c).Append(text[++i]); continue; }
+            if (c is '"' or '\\') sb.Append('\\').Append(c);
+            else if (c < ' ' || char.IsSurrogate(c)) sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+            else sb.Append(c);
+        }
+        return sb.Append('"').ToString();
+    }
+}
+
+/// <summary>
+/// A value of a key this version does not know (in the index, in backup.json), written back exactly as it was read.
+/// The usual way re-reads its text first, which fails on half a surrogate pair; this one never does.
+/// </summary>
+public sealed class RawJsonElementConverter : JsonConverter<JsonElement>
+{
+    public override JsonElement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => JsonElement.ParseValue(ref reader);
+
+    public override void Write(Utf8JsonWriter writer, JsonElement value, JsonSerializerOptions options)
+    {
+        if (value.ValueKind == JsonValueKind.Undefined) writer.WriteNullValue();
+        else writer.WriteRawValue(value.GetRawText(), skipInputValidation: true);
+    }
+}
+
+/// <summary>Reads a count or a time in backup.json: a whole number of 0 or more, and 0 for anything else (text, a fraction, true, a list).</summary>
+public sealed class LenientCountConverter : JsonConverter<long>
+{
+    public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number)
+        {
+            bool whole = true;
+            foreach (byte c in reader.HasValueSequence ? System.Buffers.BuffersExtensions.ToArray(reader.ValueSequence) : reader.ValueSpan)
+                if (c is < (byte)'0' or > (byte)'9') { whole = false; break; }      // a sign, a fraction or an exponent
+            return whole && reader.TryGetInt64(out long n) ? n : 0;
+        }
+        reader.TrySkip();
+        return 0;
+    }
+
+    public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
+}
+
+/// <summary>Reads lostNames in backup.json: the first three entries that are text; an empty list for anything that is not a list.</summary>
+public sealed class LenientNamesConverter : JsonConverter<List<string>>
+{
+    public override bool HandleNull => true;
+
+    public override List<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var names = new List<string>();
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            reader.TrySkip();
+            return names;
+        }
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                string? name;
+                try { name = reader.GetString(); }
+                catch (InvalidOperationException) { name = null; }
+                if (name is not null && names.Count < 3) names.Add(name);
+            }
+            else reader.TrySkip();
+        }
+        return names;
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<string> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (string name in value ?? []) writer.WriteStringValue(name);
+        writer.WriteEndArray();
+    }
 }
 
 /// <summary>

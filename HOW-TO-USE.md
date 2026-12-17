@@ -29,7 +29,7 @@ This guide walks you through it one step at a time, with pictures. You do not ne
 6. [More on a Mac](#6-more-on-a-mac)
 7. [More on an Android phone](#7-more-on-an-android-phone)
 8. [Move files to a drive instead of deleting them](#8-move-files-to-a-drive-instead-of-deleting-them)
-9. [Back up by itself (Mac)](#9-back-up-by-itself-mac)
+9. [Back up by itself](#9-back-up-by-itself)
 10. [Getting things back](#10-getting-things-back)
 11. [Questions people often ask](#11-questions-people-often-ask)
 12. [Words you may see](#12-words-you-may-see)
@@ -303,7 +303,7 @@ If you picked anything from **Worth a look**, a coloured note reminds you that t
 - **Clean all of this** on the green card opens the same box, so these can go to the Trash too.
 - **More ways to free space** (further down the page) lists clean-ups that belong to other tools on your Mac, each with
   a plain title. They are for people who know those tools. You can safely ignore them.
-- **Back up by itself** sits under the three cards. See [part 9](#9-back-up-by-itself-mac).
+- **Back up by itself** sits under the three cards. See [part 9](#9-back-up-by-itself).
 - **Quit ARK Cleanup** (top right) stops the app. Next time you open it, it looks through your Mac again.
 
 ---
@@ -476,35 +476,82 @@ in the same folders they came from.
 
 ---
 
-## 9. Back up by itself (Mac)
+## 9. Back up by itself
 
-**Back up by itself** keeps a copy of your photos and videos on your drive, without you having to remember. It copies
-new photos and videos, checks every copy, and **removes nothing** from your Mac. *(It is on the Mac today. Windows and
-Android are getting the same switch.)*
+**Back up by itself** keeps a copy of your photos and videos on a drive, without you having to remember. It copies
+new photos and videos, checks every copy, and **removes nothing** from your device. Windows PCs, Macs and Android
+phones all have it, and the whole family can share **one drive**: each device keeps its own folder there.
 
-![Back up by itself switched on: waiting for the charger, Where MY USB, What photos and videos](how-to-use/mac/10-backup.webp)
+![Back up by itself on a Mac: Everything is safe, Where MY USB, What photos and videos, and Everyone on MY USB](how-to-use/mac/10-backup.webp)
 
-**To set it up:**
+**To set it up:** press **Set up backup** and choose your drive, the same way as in
+[part 8](#8-move-files-to-a-drive-instead-of-deleting-them). That is all: it starts copying at once, and from then on
+it works by itself. On a Mac the panel sits under the three cards. On a Windows PC and on a phone, a **Back up by
+itself** card under the three cards shows the same answer, and opens the full screen.
 
-1. Under the three cards, find **Back up by itself** and click **Choose a drive**. Pick your drive, the same way as in
-   [part 8](#8-move-files-to-a-drive-instead-of-deleting-them).
-2. Under **What**, choose **Photos and videos** (or **Everything in these folders**), and tick the folders to copy.
-   **Add a folder…** adds any other folder of yours.
-3. Switch it **on** (the switch at the top right of the panel).
+### Is everything safe?
 
-**When it runs:** while your Mac is **charging**. Tick **Also on battery (above 40%)** if you want it to run on
-battery too. The grey line always says what it is doing, for example *"Waiting for the charger."* **Back up now**
-starts a copy straight away. If the Mac sleeps or the drive is unplugged halfway, it carries on from where it stopped
-next time.
+The panel always starts with one plain answer, and at most one button:
+
+| It says | What it means | What to do |
+|---|---|---|
+| **Everything is safe** | Everything new is on your drive. | Nothing. |
+| **3 new files are waiting** | New photos are waiting for the next backup, which runs by itself. | Nothing, or press **Back up now**. |
+| **Not backed up for 9 days** | The backup has not been able to run for a week or more. The sentence under it says why. | Plug in the drive or the charger, or press **Back up now**. |
+| **MY USB needs you to sign in again** | The drive's password changed, or was not remembered. | Press **Sign in**. |
+| **MY USB is full** | There is no room left on the drive. | Free some room on it, or move to a bigger drive (below). |
+| **Some copies on MY USB are damaged** | ARK Cleanup read a copy back and it was not right. | Read the sentence and press **OK**. If it happens again, the drive is wearing out: get a new one. |
+| **1 file cannot be backed up** | The sentence names the file and says why: it is over 4 GB and the drive's format (FAT32) cannot hold it, or ARK Cleanup is not allowed to read it. Everything else is still backed up. | For a big file, use a drive formatted as exFAT (most new drives are). Otherwise, let ARK Cleanup read that folder in your system's privacy settings. |
+
+![The answer when the backup has not been able to run for a while](how-to-use/mac/12-backup-late.webp)
+
+On an Android phone, ARK Cleanup also reminds you once when the backup has needed you for a week (never more than
+once a week), if you let it show notifications.
+
+**What it copies:** under **What**, choose **Photos and videos** (or **Everything in these folders**) and tick the
+folders. **Add a folder…** adds any other folder of yours. If you tick a folder of papers while **Photos and videos**
+is chosen, ARK Cleanup reminds you that only the photos and videos in it are copied. On a phone it also offers to
+add the photos and videos people send you on **WhatsApp**.
+
+**When it runs:** while your device is **charging** and, for a drive on your Wi-Fi, on Wi-Fi. Tick **Also on battery
+(above 40%)** if you want it to run on battery too. **Back up now** starts a copy straight away. If the device sleeps
+or the drive is unplugged halfway, it carries on from where it stopped next time.
+
+### Everyone on your drive
+
+When more than one device backs up to the same drive, the panel lists them all under **Everyone on MY USB**: how many
+files each one has there, and when each was last backed up. One look tells you whether the whole family is safe, and
+*"not backed up for 12 days"* tells you whose phone needs charging at home. Under **Where**, ARK Cleanup also says
+roughly how long the room on the drive will last, such as *"MY USB has room for about 13 more months of new
+files."*
+
+### Check my backup
+
+A copy that was fine on the day it was made can go bad on an ageing drive years later. ARK Cleanup reads a few copies
+back after a backup, at most once a day, and **Check my backup** reads more of them straight away. A damaged copy is
+set aside on the drive (its name gets *"(damaged)"*, and nothing is deleted) and copied again from your device. If the
+original is no longer on your device, ARK Cleanup tells you which file it was.
+
+### When you get a new phone, a new computer or a bigger drive
+
+- **A new phone or computer:** install ARK Cleanup on it, press **Bring everything back** and choose the drive. Then
+  turn on Back up by itself there too.
+- **A bigger drive:** copy the whole **ARK Cleanup** folder from the old drive to the new one, then choose the new
+  drive under **Where**. ARK Cleanup carries on there and copies only what is new.
+- **Without ARK Cleanup:** the files on the drive are ordinary files, which any computer can open. The file
+  **Read me first.txt** in the **ARK Cleanup** folder explains how they are laid out. You can add notes of your own to
+  it, such as where the second copy is kept: ARK Cleanup never writes over a Read me that someone has changed.
+- **One drive is not enough** for photos you cannot replace. A drive can fail, get lost or be stolen. Keep a second
+  copy of the **ARK Cleanup** folder on another drive, in another place, and bring it up to date every few months.
 
 ### Make room by itself (optional)
 
-Open **Make room by itself** at the bottom of the panel if you also want ARK Cleanup to free space on your Mac once a
-file is safely on the drive:
+Open **Make room by itself** at the bottom of the panel if you also want ARK Cleanup to free space on your device once
+a file is safely on the drive:
 
 ![Make room by itself: keep everything, remove after 30 days, only when almost full, or as soon as it is safe](how-to-use/mac/11-make-room.webp)
 
-- **Keep everything on this Mac** *(the standard choice)*: nothing is removed.
+- **Keep everything on this Mac** *(the standard choice; on a PC or a phone it names that)*: nothing is removed.
 - **Remove what has been safe on the drive for 30 days.**
 - **Only when this Mac is almost full.**
 - **Remove each file as soon as it is safe on the drive.**
@@ -514,8 +561,8 @@ exactly the same. Removed files show under **Moved to a drive**, with **Bring ba
 
 ### Bring everything back
 
-New Mac, or want it all back? Click **Bring everything back**. ARK Cleanup copies everything from the drive back to
-your Mac and checks each file.
+New device, or want it all back? Click **Bring everything back** and choose the drive. ARK Cleanup copies everything
+from the drive back to your device and checks each file. Anything already there is left alone.
 
 ---
 
@@ -561,8 +608,8 @@ running as you.
 No. It works offline. It only connects to something when you move or back up files to a drive or folder you chose.
 
 **Does it run in the background or slow my device down?**
-No. It only works while you have it open, except **Back up by itself** on the Mac, which you switch on yourself and
-which waits for the charger.
+No. It only works while you have it open, except **Back up by itself**, which you switch on yourself and which waits
+for the charger.
 
 **What do "MB" and "GB" mean?**
 They are sizes. 1 GB (gigabyte) is about 1,000 MB (megabytes). A phone photo is about 3 MB, an hour of HD video is a

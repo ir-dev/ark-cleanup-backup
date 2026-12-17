@@ -28,15 +28,126 @@ public static class DriveFiles
         catch (JsonException) { return null; }
     }
 
-    /// <summary>The drive's marker, made at the first check when it is missing.</summary>
+    /// <summary>
+    /// The drive's marker, made at the first check when it is missing. The check also makes sure the drive explains
+    /// itself (<see cref="EnsureReadmeAsync"/>), so even a drive that was only ever used for a move has its Read me.
+    /// </summary>
     public static async Task<DriveMarker> EnsureMarkerAsync(IMoveTarget target, TimeProvider time, CancellationToken ct)
     {
         var existing = await ReadMarkerAsync(target, ct).ConfigureAwait(false);
-        if (existing is not null) return existing;
+        if (existing is not null)
+        {
+            await EnsureReadmeAsync(target, ct).ConfigureAwait(false);
+            return existing;
+        }
         var marker = new DriveMarker { Id = Guid.NewGuid().ToString(), Created = Iso(time.GetUtcNow()) };
         await target.EnsureFolderAsync(MoveCore.Root, ct).ConfigureAwait(false);
         await WriteAllAsync(target, MarkerPath, JsonSerializer.SerializeToUtf8Bytes(marker, ArkCleanupJson.Default.DriveMarker), ct).ConfigureAwait(false);
+        await EnsureReadmeAsync(target, ct).ConfigureAwait(false);
         return marker;
+    }
+
+    /// <summary>
+    /// The marker when the drive must be one already known: signing in again to the backup's drive (SPEC.md
+    /// "Signing in again proves the drive"). Whatever answers at the drive's address asked for the password, so the
+    /// marker is read and never made: another id, or none, throws <see cref="NotTheDriveException"/> before anything
+    /// is written. The right drive also gets its Read me, as <see cref="EnsureMarkerAsync"/> does.
+    /// </summary>
+    public static async Task<DriveMarker> ExpectMarkerAsync(IMoveTarget target, string id, CancellationToken ct)
+    {
+        var existing = await ReadMarkerAsync(target, ct).ConfigureAwait(false);
+        if (existing is null || id.Length == 0 || !string.Equals(existing.Id, id, StringComparison.Ordinal)) throw new NotTheDriveException();
+        await EnsureReadmeAsync(target, ct).ConfigureAwait(false);
+        return existing;
+    }
+
+    // ------------------------------------------------------------------------------------------ the third round
+
+    public static string ReadmePath => MoveCore.Root + "/" + MoveCore.Readme;
+
+    /// <summary>The status file of a device folder (its name as it is on the drive).</summary>
+    public static string StatusPath(string folder) => MoveCore.Root + "/" + folder + "/" + MoveCore.Status;
+
+    /// <summary>A time as the drive's files write it, "" for none (0).</summary>
+    public static string IsoOf(long seconds) => seconds > 0 ? Iso(DateTimeOffset.FromUnixTimeSeconds(seconds)) : "";
+
+    /// <summary>
+    /// Makes sure the drive explains itself (SPEC.md "The drive explains itself"; movecore.ensure_readme): writes
+    /// <see cref="MoveCore.ReadmeText"/> into ARK Cleanup's folder when <see cref="MoveCore.ReadmeDue"/> says so: when
+    /// there is none, or the file there is exactly a text an earlier version wrote (the SHA-256 of its raw bytes is one
+    /// of <see cref="MoveCore.ReadmeOld"/>). Anything else of that name is left as it is: the current text, a file the
+    /// family made or wrote notes in, one longer than 64 KiB (it is not read past that), a folder in its place. It is
+    /// written in place (nothing is deleted or renamed for it), and never through a link. True when it was written.
+    /// Never fails a check or a run: a drive that refuses it simply has no Read me this time.
+    /// </summary>
+    public static async Task<bool> EnsureReadmeAsync(IMoveTarget target, CancellationToken ct)
+    {
+        const int most = 64 * 1024;
+        try
+        {
+            long size = await target.SizeAsync(ReadmePath, ct).ConfigureAwait(false);
+            string? digest = null;
+            if (size >= 0)
+            {
+                if (size > most) return false;
+                digest = Convert.ToHexStringLower(SHA256.HashData(await ReadAllAsync(target, ReadmePath, most, ct).ConfigureAwait(false)));    // throws past 64 KiB
+            }
+            if (!MoveCore.ReadmeDue(digest)) return false;
+            await target.EnsureFolderAsync(MoveCore.Root, ct).ConfigureAwait(false);
+            await WriteAllAsync(target, ReadmePath, Encoding.ASCII.GetBytes(MoveCore.ReadmeText()), ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException or NotSupportedException or ArgumentException)
+        {
+            return false;       // a link or a folder in its place, a drive that went away: there is no Read me this time
+        }
+    }
+
+    /// <summary>
+    /// A device's status file from the drive, when it is small enough to be one (at most <see cref="MoveCore.StatusMaxBytes"/>)
+    /// and holds a JSON object; else null, as if it had none. It is a file on a drive: what it says is shown (through
+    /// <see cref="MoveCore.FamilyRows"/>), never acted on. A drive that stopped answering throws <see cref="DriveGoneException"/>.
+    /// </summary>
+    public static async Task<JsonElement?> ReadStatusAsync(IMoveTarget target, string folder, CancellationToken ct)
+    {
+        string path = StatusPath(folder);
+        try
+        {
+            long size = await target.SizeAsync(path, ct).ConfigureAwait(false);
+            if (size <= 0 || size > MoveCore.StatusMaxBytes) return null;
+            byte[] bytes = await ReadAllAsync(target, path, MoveCore.StatusMaxBytes, ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(bytes);
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? doc.RootElement.Clone() : null;
+        }
+        catch (DriveGoneException) { throw; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException or NotSupportedException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// This device's status file, as SPEC.md "On the drive" gives it. Written like the index: a part file, then renamed
+    /// over the old one.
+    /// </summary>
+    public static async Task WriteStatusAsync(IMoveTarget target, string device, string system, IndexTotalsResult totals, string lastOk, string written, CancellationToken ct)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteString("app", "ARK Cleanup");
+            w.WriteNumber("v", 1);
+            w.WriteString("device", device);
+            w.WriteString("system", system);
+            w.WriteNumber("files", totals.Files);
+            w.WriteNumber("bytes", totals.Bytes);
+            w.WriteNumber("recent", totals.Recent);
+            w.WriteString("lastOk", lastOk);
+            w.WriteString("written", written);
+            w.WriteEndObject();
+        }
+        await WriteReplacingAsync(target, StatusPath(MoveCore.DeviceFolder(device)), ms.ToArray(), "The drive kept its old status file.", ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -66,16 +177,19 @@ public static class DriveFiles
     }
 
     /// <summary>Writes .ark-index.json.ark-part, then renames it over the old index (deleting the old one first when the rename will not replace it).</summary>
-    public static async Task WriteIndexAsync(IMoveTarget target, DriveIndex index, CancellationToken ct)
+    public static Task WriteIndexAsync(IMoveTarget target, DriveIndex index, CancellationToken ct) =>
+        WriteReplacingAsync(target, IndexPath(index.Device), JsonSerializer.SerializeToUtf8Bytes(index, ArkCleanupJson.Default.DriveIndex), "The drive kept its old index.", ct);
+
+    /// <summary>One of the app's own small files on the drive (the index, the status file): a part file first, then renamed over the old one.</summary>
+    private static async Task WriteReplacingAsync(IMoveTarget target, string path, byte[] data, string kept, CancellationToken ct)
     {
-        string path = IndexPath(index.Device);
         string part = path + MoveCore.PartSuffix;
         await target.EnsureFolderAsync(path[..path.LastIndexOf('/')], ct).ConfigureAwait(false);
-        await WriteAllAsync(target, part, JsonSerializer.SerializeToUtf8Bytes(index, ArkCleanupJson.Default.DriveIndex), ct).ConfigureAwait(false);
+        await WriteAllAsync(target, part, data, ct).ConfigureAwait(false);
         if (!await target.RenameAsync(part, path, ct).ConfigureAwait(false))
         {
             await target.DeleteAsync(path, ct).ConfigureAwait(false);
-            if (!await target.RenameAsync(part, path, ct).ConfigureAwait(false)) throw new IOException("The drive kept its old index.");
+            if (!await target.RenameAsync(part, path, ct).ConfigureAwait(false)) throw new IOException(kept);
         }
     }
 

@@ -16,6 +16,7 @@
     purpose: "move",      // "move": plan a move; "backup" / "restore": only choose and check a drive
     onDrive: null, trust: null, restoreTimer: null,
     folder: null,         // Choose a folder on an FTP server: { drive, password, path, folders, here }
+    expect: null,         // signing in again to the backup's drive: its marker id, which the check must find there
   };
   // SPEC.md "Wording": what the person is told before a server beyond home is used.
   const TRUST = {
@@ -34,7 +35,7 @@
   function closeSheet() {
     $("mv").hidden = true; M.open = false; M.password = null;
     clearInterval(M.waitTimer); clearInterval(M.restoreTimer);
-    M.purpose = "move"; M.onDrive = null; M.trust = null; M.folder = null;
+    M.purpose = "move"; M.onDrive = null; M.trust = null; M.folder = null; M.expect = null;
     show("mvPick");
     schedule();
   }
@@ -59,7 +60,7 @@
       return;
     }
     if (st && FINISHED.includes(st.status)) { try { await api("/api/move/close", {}); } catch (_) {} }
-    M.purpose = "move"; M.onDrive = null;
+    M.purpose = "move"; M.onDrive = null; M.expect = null;
     M.ids = items.map((it) => it.id);
     const size = items.reduce((a, it) => a + it.size, 0);
     $("mvPickSub").textContent = plural(items.length, "item") + " · " + human(size) + ". Each file is copied to your drive, checked, and only then removed from this " + DEVICE + ".";
@@ -69,11 +70,22 @@
   }
   // Choose and check a drive without planning a move: for Back up by itself and Bring everything back.
   async function pickDrive(purpose, sub, onDrive) {
-    M.purpose = purpose; M.onDrive = onDrive; M.ids = [];
+    M.purpose = purpose; M.onDrive = onDrive; M.ids = []; M.expect = null;
     $("mvPickSub").textContent = sub;
     $("mvFound").innerHTML = ""; $("mvAddr").value = ""; note("mvPickWarn", "");
     openSheet("mvPick");
     await loadDrives();
+  }
+
+  // Sign in again to a drive ARK Cleanup already knows (the backup's answer "Sign in", SPEC.md "The answer's
+  // buttons"): straight to its sign-in or check when it is remembered, else the picker as usual. Whatever answers
+  // at its address asked for the password, so the check must find the drive's own marker there (M.expect; SPEC.md
+  // "Signing in again proves the drive"). Picking another drive in the same window is Change: choose() lets it go.
+  async function signInTo(id, sub, onDrive) {
+    await pickDrive("backup", sub, onDrive);
+    M.expect = id || null;
+    const key = Object.keys(M.rows).find((k) => M.rows[k].type === "remembered" && M.rows[k].d.id === id);
+    if (key && M.open && M.step === "mvPick") { note("mvPickWarn", ""); choose(M.rows[key]); }
   }
 
   // ---------------------------------------------------------------- choosing a drive
@@ -148,6 +160,7 @@
   function cloudDrive(c) { return { kind: "cloud", path: c.path, label: c.label, provider: c.provider || "" }; }
   function choose(row) {
     const d = row.d;
+    if (M.expect && !(row.type === "remembered" && d.id === M.expect)) M.expect = null;     // another drive: that is Change
     if (row.type === "volume") return check(folderDrive(d), null);
     if (row.type === "cloud" || d.kind === "cloud") return check(cloudDrive(d), null);
     if (row.type === "found") {
@@ -194,6 +207,7 @@
     e.preventDefault();
     const address = $("mvAddr").value.trim();
     if (!address) { note("mvPickWarn", "Type the drive's address, for example 192.168.1.1."); return; }
+    M.expect = null;                                       // a drive typed by hand is a choice of its own (Change)
     if (/^ftps?:\/\//i.test(address)) {
       const m = /^ftps?:\/\/(?:([^@/]*)@)?/i.exec(address);
       return signIn({ mode: "connect", target: { address }, label: address.replace(/^ftps?:\/\/(?:[^@/]*@)?/i, "").replace(/[:/].*$/, ""), user: m && m[1] ? decodeURIComponent(m[1].split(":")[0]) : "" });
@@ -380,6 +394,7 @@
     show("mvCheck");
     const body = moving ? { ids: M.ids, drive } : { drive };
     if (password != null) body.password = password;
+    if (!moving && M.expect) body.expect = M.expect;
     let got;
     try {
       got = await api(moving ? "/api/move/plan" : "/api/drives/check", body);
@@ -389,7 +404,8 @@
         return signIn({ mode: "connect", target: { kind: "ftp", host: drive.host, port: drive.port, base: drive.base, known: true }, label: drive.label, user: drive.user || "" },
           "The user name or password was not accepted.");
       }
-      $("mvCheckTitle").textContent = TRUST[e.code] ? TRUST[e.code][0] : "ARK Cleanup could not use this drive";
+      $("mvCheckTitle").textContent = e.code === "NotTheDrive" ? "This is not " + (drive.label || "your drive")
+        : TRUST[e.code] ? TRUST[e.code][0] : "ARK Cleanup could not use this drive";
       $("mvLines").innerHTML = "";
       $("mvPlanBox").innerHTML = para("warn", TRUST[e.code] ? TRUST[e.code][1] : e.message);
       return;
@@ -714,7 +730,7 @@
 
   // ---------------------------------------------------------------- public
   window.ArkMove = {
-    open, pickDrive, loadMoved,
+    open, pickDrive, signInTo, loadMoved,
     active: () => isActive(M.state) || (!!M.state && M.state.status === "paused" && !M.state.interrupted),
     quit: () => { clearTimeout(M.poll); clearInterval(M.waitTimer); $("mv").hidden = true; $("moveBanner").hidden = true; },
   };

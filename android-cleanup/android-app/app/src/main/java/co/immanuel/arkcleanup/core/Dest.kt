@@ -15,17 +15,22 @@ import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 
-/** The reasons a file stays on the phone, in the words SPEC.md gives ("Couldn't move: …", "Skipped: …"). */
+/**
+ * The reasons a file stays on the phone, in the words SPEC.md gives ("Couldn't move: …", "Skipped: …"). FAT and
+ * NOT_ALLOWED are a file's own (MoveCore.cannotWhy): a backup counts such a file in `cannot`, not as a failure.
+ */
 object Reasons {
     const val FULL = "the drive is full"
-    const val FAT = "it is over 4 GB and the drive's format (FAT32) cannot hold it"
+    const val FAT = MoveCore.FAT32_REASON
     const val CHANGED = "the file changed while it was being moved"
     const val MISMATCH = "the copy on the drive did not match"
     const val DRIVE_GONE = "the drive stopped answering"
     const val REFUSED = "the drive would not accept it"
-    const val NOT_ALLOWED = "ARK Cleanup is not allowed to read it"
+    const val NOT_ALLOWED = MoveCore.DENIED_REASON
     const val GONE = "it is no longer here"
 }
 
@@ -36,6 +41,14 @@ class DriveFull(cause: Throwable? = null) : MoveError(Reasons.FULL, cause)
 class Refused(reason: String = Reasons.REFUSED, cause: Throwable? = null) : MoveError(reason, cause)
 class SignIn(cause: Throwable? = null) : MoveError("the user name or password was not accepted", cause)
 class NotHome(val address: String) : MoveError("ARK Cleanup only looks for drives on your home network. $address is not on it.")
+/**
+ * Signing in again to the backup's drive found another drive at its address, or one with no marker (SPEC.md "Signing
+ * in again proves the drive"): nothing was written there, and the backup keeps its drive. The words are the title and
+ * the sentence under it, as one note.
+ */
+class NotThisDrive(drive: String) : MoveError(
+    "This is not ${drive.ifEmpty { "your drive" }}. Another drive answers at its address. ARK Cleanup backs up only to the drive it " +
+        "was set up with. If you replaced ${drive.ifEmpty { "the drive" }}, choose the new one with Change.")
 /** A server beyond home that does not encrypt, and the person has not agreed to that yet (SPEC.md "Servers beyond home"). Nothing was sent to it. */
 class AskPlain(val address: String) : MoveError("this server does not encrypt")
 /** A server beyond home whose certificate could not be checked, and the person has not accepted it yet. No user name or password was sent. */
@@ -109,6 +122,11 @@ interface Dest : Closeable {
     fun readText(rel: String): String?
     /** Writes a small file safely: a part file first, then renamed over the old one. */
     fun writeText(rel: String, text: String)
+    /**
+     * True when rel on the drive is the file at `source` on this phone itself (the same file, reached another way):
+     * then there is no copy, and that original proves nothing about one. A file on a server never is.
+     */
+    fun isOriginal(rel: String, source: String): Boolean = false
 }
 
 /** Reads from a drive, turning any I/O error into the drive's own MoveError. */
@@ -138,7 +156,21 @@ class FolderDest(root: File, private val fsName: String? = null) : Dest {
     override val kind = "folder"
     override val randomWrite = true
 
-    private fun p(rel: String): File = relParts(rel).fold(root) { f, part -> File(f, part) }
+    /**
+     * The full path of rel on the drive. A link anywhere below the drive's top folder is refused, never followed
+     * (SPEC.md "On the drive", Links): one that pointed back into this phone would make an original its own "copy",
+     * and nothing is read, written or listed through one. The top folder itself may be a link.
+     */
+    private fun p(rel: String): File {
+        var f = root
+        for (part in relParts(rel)) {
+            f = File(f, part)
+            if (try { Files.isSymbolicLink(f.toPath()) } catch (e: InvalidPathException) { true }) throw Refused()
+        }
+        return f
+    }
+
+    override fun isOriginal(rel: String, source: String): Boolean = try { Files.isSameFile(p(rel).toPath(), File(source).toPath()) } catch (e: IOException) { false }
 
     fun wrap(e: IOException): MoveError {
         if (e is MoveError) return e
@@ -214,7 +246,8 @@ class FolderDest(root: File, private val fsName: String? = null) : Dest {
 
     override fun listDirs(rel: String): List<String> {
         if (!root.isDirectory) throw DriveGone()
-        return p(rel).listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted() ?: emptyList()
+        val dir = try { p(rel) } catch (e: Refused) { return emptyList() }
+        return dir.listFiles()?.filter { Files.isDirectory(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.map { it.name }?.sorted() ?: emptyList()
     }
 
     override fun writeText(rel: String, text: String) {

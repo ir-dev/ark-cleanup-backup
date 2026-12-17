@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 
 namespace ArkCleanup.Moving;
 
@@ -48,6 +49,99 @@ public sealed record RoomEntry(string Id, long Size, long Safe);
 
 /// <summary>An index entry, for <see cref="MoveCore.RestorePick"/>.</summary>
 public sealed record RestoreEntry(string Remote, string? Source, long Mtime, string? Moved);
+
+/// <summary>What a device's index holds, for its status file (<see cref="MoveCore.IndexTotals"/>).</summary>
+public sealed record IndexTotalsResult(long Files, long Bytes, long Recent);
+
+/// <summary>A device folder on the drive and what its status file held (parsed JSON; null when it has none that can be read), for <see cref="MoveCore.FamilyRows"/>.</summary>
+public sealed record FamilyFolder(string? Folder, JsonElement? Status);
+
+/// <summary>
+/// One row of Everyone on the drive (<see cref="MoveCore.FamilyRows"/>). A count that is not known is -1; a time that
+/// is not known is 0. <see cref="Line"/> is not part of the rule: the engine fills it with <see cref="MoveCore.FamilyLine"/>.
+/// It comes from a file on a drive: show <see cref="Device"/> and <see cref="Line"/> as text, never as markup.
+/// </summary>
+public sealed record FamilyRow
+{
+    public string Folder { get; init; } = "";
+    public string Device { get; init; } = "";
+    /// <summary>"Android", "Windows", "macOS", or "".</summary>
+    public string SystemName { get; init; } = "";
+    public long Files { get; init; } = -1;
+    public long Bytes { get; init; } = -1;
+    public long Recent { get; init; } = -1;
+    /// <summary>Seconds since 1970; 0 when not known.</summary>
+    public long LastOk { get; init; }
+    public long Days { get; init; } = -1;
+    public bool Late { get; init; }
+    public bool Own { get; init; }
+    public string Line { get; init; } = "";
+}
+
+/// <summary>The sound part of a status file (<see cref="MoveCore.StatusOf"/>): null where the file had no value of the right kind.</summary>
+internal sealed record StatusFacts(string? Device, string? SystemName, long? Files, long? Bytes, long? Recent, string? LastOk);
+
+/// <summary>What <see cref="MoveCore.BackupHealth"/> looks at. Any of it may be missing (null).</summary>
+public sealed record HealthInput
+{
+    public bool? On { get; init; }
+    /// <summary>A drive is chosen, and it is one the app still knows.</summary>
+    public bool? Drive { get; init; }
+    public bool? Running { get; init; }
+    public long? Now { get; init; }
+    public long? LastOk { get; init; }
+    public long? Since { get; init; }
+    public long? Waiting { get; init; }
+    public string? Wait { get; init; }
+    public long? Damaged { get; init; }
+    public long? Lost { get; init; }
+    /// <summary>Files the last full run could not copy for a reason of their own (<see cref="MoveCore.CannotWhy"/>).</summary>
+    public long? Cannot { get; init; }
+}
+
+/// <summary>What <see cref="MoveCore.HealthWords"/> writes with. All optional.</summary>
+public sealed record HealthFacts
+{
+    /// <summary>"phone", "PC" or "Mac".</summary>
+    public string? Device { get; init; }
+    public string? Drive { get; init; }
+    public long? Days { get; init; }
+    public long? Waiting { get; init; }
+    public long? Safe { get; init; }
+    /// <summary>How the app says when a backup last finished ("today at 7:42"); "" when none has.</summary>
+    public string? When { get; init; }
+    /// <summary>The auto_text sentence for the wait code; "" when there is none.</summary>
+    public string? Auto { get; init; }
+    public string? Wait { get; init; }
+    /// <summary>"backup", "room" or "check".</summary>
+    public string? Job { get; init; }
+    public string? Progress { get; init; }
+    public long? Damaged { get; init; }
+    public long? Lost { get; init; }
+    /// <summary>File names of lost copies; the first three are shown. They come from a file on a drive: text, never markup.</summary>
+    public IReadOnlyList<string>? Names { get; init; }
+    /// <summary>Files that cannot be backed up (a count).</summary>
+    public long? Cannot { get; init; }
+    /// <summary><see cref="MoveCore.CannotWhy"/>'s code when every one of them has the same ("fat32" or "denied"), else "".</summary>
+    public string? Why { get; init; }
+    /// <summary>Their file names; the first three are shown. Text, never markup.</summary>
+    public IReadOnlyList<string>? CannotNames { get; init; }
+}
+
+/// <summary>The answer the backup opens with, in words (<see cref="MoveCore.HealthWords"/>). "" where there is none.</summary>
+public sealed record HealthWording(string Headline, string Sentence, string Button);
+
+/// <summary>A copy on the drive, for <see cref="MoveCore.CheckPick"/>. Checked: when it was last read back and found right (ms since 1970; 0: never).</summary>
+public sealed record CheckEntry(string Id, long Size, long Checked);
+
+/// <summary>
+/// An index entry as <see cref="MoveCore.CheckCandidates"/> reads it: each value null where the entry has none of
+/// the right kind (text, or a whole number). Damaged: <see cref="MoveCore.IsDamaged"/>.
+/// </summary>
+public sealed record CheckIndexEntry(string? Remote, long? Size, string? Sha256, string? Checked, string? Moved, bool Damaged);
+
+/// <summary>How long the drive's room will last (<see cref="MoveCore.Runway"/>). Days is -1, with no text, when it cannot be said.</summary>
+public sealed record RunwayResult(long Days, bool Tight, string Text);
 
 /// <summary>
 /// "Move to a drive": the pure rules every ARK Cleanup app shares. A port of mac-cleanup/ark_cleanup/movecore.py (the
@@ -482,11 +576,13 @@ public static class MoveCore
     /// <summary>
     /// Which files still need a copy on the drive, newest first (same time: by source). Left out: names starting with a
     /// dot; with kinds "memories", anything that is not a photo or video; a file changed in the last 2 minutes; and a
-    /// file the index already has with the same source, size and mtime. See movecore.backup_pick.
+    /// file the index already has with the same source, size and mtime in an entry not marked damaged
+    /// (<see cref="IsDamaged"/>: a damaged copy is no copy, so its file is copied again). See movecore.backup_pick.
     /// </summary>
-    public static IReadOnlyList<string> BackupPick(IEnumerable<BackupFile> files, IEnumerable<(string? Source, long Size, long Mtime)> index, long nowMs, string kinds = "memories")
+    public static IReadOnlyList<string> BackupPick(IEnumerable<BackupFile> files, IEnumerable<(string? Source, long Size, long Mtime, bool Damaged)> index, long nowMs,
+        string kinds = "memories")
     {
-        var have = new HashSet<(string?, long, long)>(index);
+        var have = new HashSet<(string?, long, long)>(index.Where(e => !e.Damaged).Select(e => (e.Source, e.Size, e.Mtime)));
         var pick = new List<BackupFile>();
         foreach (var f in files)
         {
@@ -571,4 +667,624 @@ public static class MoveCore
 
     // The two cloud hashes of movecore.py (dropbox_content_hash, quick_xor_hash) are not ported: only the phone signs in
     // to a cloud itself and asks it for a hash. On Windows a cloud folder is a folder the sync app keeps (CloudTarget).
+
+    // ------------------------------------------------------------------------------------------ a backup a family can live with
+    // The third round (2026-12-15, SPEC.md): one plain answer to "is everything safe?", everyone who backs up to the
+    // same drive, a drive that explains itself, copies that are read again while their originals are still around, and
+    // how long the drive's room will last. The words are rules too, so all three apps say exactly the same thing.
+
+    /// <summary>Inside Root/&lt;device&gt;: how that device's backup stands (Everyone on the drive).</summary>
+    public const string Status = ".ark-status.json";
+    /// <summary>Inside Root: for whoever finds the drive.</summary>
+    public const string Readme = "Read me first.txt";
+    /// <summary>Its first line.</summary>
+    public const string ReadmeFirst = "ARK Cleanup: your backup";
+    /// <summary>This many days without a finished backup: say so.</summary>
+    public const int StaleDays = 7;
+    /// <summary>A copy that was read back and found right is left alone this long.</summary>
+    public const int CheckRestDays = 30;
+    /// <summary>Check my backup in an automatic run: at most this many copies, or <see cref="CheckBytes"/>, and at most once in <see cref="CheckEvery"/> seconds.</summary>
+    public const int CheckFiles = 50;
+    public const long CheckBytes = 512L * 1024 * 1024;
+    /// <summary>The person pressed Check my backup.</summary>
+    public const int CheckNowFiles = 200;
+    public const long CheckNowBytes = 2L * 1024 * 1024 * 1024;
+    public const long CheckEvery = 86_400;
+    /// <summary>"The rate you add files": what was made in the last 90 days.</summary>
+    public const int RecentDays = 90;
+    /// <summary>A reminder at most this often.</summary>
+    public const int NudgeDays = 7;
+    public const long DayS = 86_400;
+    /// <summary>The largest count or size taken from a file on a drive (2^53).</summary>
+    public const long MaxCount = 1L << 53;
+    /// <summary>A status file longer than this is not read at all.</summary>
+    public const int StatusMaxBytes = 65_536;
+    /// <summary>At most this many device folders are looked at for Everyone on the drive.</summary>
+    public const int FamilyMax = 50;
+    public static readonly IReadOnlyList<string> Systems = ["Android", "Windows", "macOS"];
+
+    private static readonly int[] MonthDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+    /// <summary>
+    /// Seconds since 1970 for a time written as "2026-12-15T07:42:00Z", the one form every time on the drive has.
+    /// 0 for anything else: not text, another form (no "Z", a fraction, an offset, digits that are not 0-9), a date that
+    /// does not exist (30 February, hour 24, second 60) or a year before 1970. The days are counted by arithmetic, not
+    /// by a library. See movecore.iso_seconds.
+    /// </summary>
+    public static long IsoSeconds(string? text)
+    {
+        if (text is null || text.Length != 20) return 0;
+        if (text[4] != '-' || text[7] != '-' || text[10] != 'T' || text[13] != ':' || text[16] != ':' || text[19] != 'Z') return 0;
+        if (!Digits(text, 0, 4, out int y) || !Digits(text, 5, 2, out int mo) || !Digits(text, 8, 2, out int d)
+            || !Digits(text, 11, 2, out int h) || !Digits(text, 14, 2, out int mi) || !Digits(text, 17, 2, out int s)) return 0;
+        if (y < 1970 || mo < 1 || mo > 12 || h > 23 || mi > 59 || s > 59) return 0;
+        bool leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        if (d < 1 || d > (mo == 2 && leap ? 29 : MonthDays[mo - 1])) return 0;
+        long y2 = mo <= 2 ? y - 1 : y;                  // the year as if it began in March, so the leap day comes last
+        long era = y2 / 400;
+        long yoe = y2 - era * 400;
+        long doy = (153 * (mo > 2 ? mo - 3 : mo + 9) + 2) / 5 + d - 1;
+        long days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+        return days * DayS + h * 3600 + mi * 60 + s;
+    }
+
+    private static bool Digits(string text, int at, int n, out int value)
+    {
+        value = 0;
+        for (int i = at; i < at + n; i++)
+        {
+            char c = text[i];
+            if (c is < '0' or > '9') return false;
+            value = value * 10 + (c - '0');
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The whole number a JSON value from a file on a drive holds; null when it is not one: not a number, a number
+    /// written with a fraction or an exponent, true or false, or one too large to hold.
+    /// </summary>
+    public static long? WholeNumber(JsonElement? value)
+    {
+        if (value is not { ValueKind: JsonValueKind.Number } v) return null;
+        string raw = v.GetRawText();
+        for (int i = 0; i < raw.Length; i++)
+        {
+            char c = raw[i];
+            if (c is (< '0' or > '9') && !(i == 0 && c == '-')) return null;
+        }
+        return v.TryGetInt64(out long n) ? n : null;
+    }
+
+    /// <summary>A whole number from 0 to <see cref="MaxCount"/> as a file on a drive gave it, else -1 (not known). See movecore._count.</summary>
+    public static long Count(long? value) => value is long n and >= 0 and <= MaxCount ? n : -1;
+
+    /// <summary>Text from a file on a drive; null when the value is not text (or is text that cannot be read).</summary>
+    private static string? TextOf(JsonElement? value)
+    {
+        if (value is not { ValueKind: JsonValueKind.String } v) return null;
+        try { return v.GetString(); }
+        catch (InvalidOperationException) { return null; }      // half a surrogate pair, written as an escape
+    }
+
+    private static JsonElement? Member(JsonElement? obj, string name) =>
+        obj is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty(name, out var v) ? v : null;
+
+    /// <summary>
+    /// What <see cref="FamilyRows"/> reads of a status file, each value only when it is of the kind the rule takes (text,
+    /// or a whole number), and nothing else of the file. Null when it is not a JSON object. The engine keeps this much of
+    /// every device's status in family.json, so nothing unsound from a drive is stored on this PC.
+    /// </summary>
+    internal static StatusFacts? StatusOf(JsonElement? status) => status is { ValueKind: JsonValueKind.Object }
+        ? new StatusFacts(TextOf(Member(status, "device")), TextOf(Member(status, "system")), WholeNumber(Member(status, "files")),
+            WholeNumber(Member(status, "bytes")), WholeNumber(Member(status, "recent")), TextOf(Member(status, "lastOk")))
+        : null;
+
+    private static long AddCapped(long a, long b) => a > long.MaxValue - b ? long.MaxValue : a + b;
+
+    /// <summary>
+    /// An index entry (as JSON) that Check my backup marked: its copy on the drive could not be read back correctly.
+    /// Its "damaged" is the time that was found, as text, and any text that is not empty counts; null, "", a number or
+    /// true do not. See movecore.is_damaged.
+    /// </summary>
+    public static bool IsDamaged(JsonElement? entry) => IsDamagedMark(Member(entry, "damaged"));
+
+    /// <summary><see cref="IsDamaged"/> for the value of an entry's "damaged" alone (the typed index keeps it among the unknown keys).</summary>
+    public static bool IsDamagedMark(JsonElement? damaged) =>
+        damaged is { ValueKind: JsonValueKind.String } d && d.GetRawText() != "\"\"";      // the raw text: a half surrogate pair is text too
+
+    /// <summary>
+    /// What a device's index holds, for its status file. An entry counts when its size is a whole number from 0 to
+    /// <see cref="MaxCount"/> and it is not marked damaged (<see cref="IsDamaged"/>). Recent adds up the sizes of the
+    /// entries made in the last <see cref="RecentDays"/> days by their own date (mtime a whole number, 0 &lt;= now -
+    /// mtime &lt; RecentDays days): the rate this device adds files, which a first backup of years of photos does not
+    /// distort. See movecore.index_totals.
+    /// </summary>
+    public static IndexTotalsResult IndexTotals(IEnumerable<(long? Size, long? Mtime, bool Damaged)> entries, long nowMs)
+    {
+        long files = 0, size = 0, recent = 0;
+        long span = RecentDays * DayMs;
+        foreach (var (s, m, damaged) in entries)
+        {
+            long n = Count(s);
+            if (n < 0 || damaged) continue;
+            files++;
+            size = AddCapped(size, n);
+            if (m is long mtime && mtime <= nowMs && mtime > nowMs - span) recent = AddCapped(recent, n);
+        }
+        return new IndexTotalsResult(files, size, recent);
+    }
+
+    /// <summary>A-Z read as a-z, nothing else changed: the first key device folders are sorted by.</summary>
+    private static string AsciiLower(string name)
+    {
+        var sb = new StringBuilder(name.Length);
+        foreach (char c in name) sb.Append(c is >= 'A' and <= 'Z' ? (char)(c + 32) : c);
+        return sb.ToString();
+    }
+
+    /// <summary>The order of device folders (movecore._folder_order): A-Z read as a-z, then the name as written, both by UTF-16 code unit.</summary>
+    internal static int CompareFolders(string a, string b)
+    {
+        int c = string.CompareOrdinal(AsciiLower(a), AsciiLower(b));
+        return c != 0 ? c : string.CompareOrdinal(a, b);
+    }
+
+    /// <summary>
+    /// Everyone on the drive: one row per device folder, this device's own first, then by folder name (A-Z read as
+    /// a-z, then the name as written; both compared by UTF-16 code unit). A status file is a file on a drive, so it is
+    /// only ever shown, never acted on, and only what is sound in it is used: its "device" when that is text with
+    /// something other than spaces in it and no control character (else the folder name); its "system" when it is one
+    /// of <see cref="Systems"/>; files, bytes and recent as <see cref="Count"/>; lastOk as <see cref="IsoSeconds"/>,
+    /// 0 when more than a day ahead of now. See movecore.family_rows.
+    /// </summary>
+    public static IReadOnlyList<FamilyRow> FamilyRows(IEnumerable<FamilyFolder> folders, string? own, long nowS)
+    {
+        var rows = new List<FamilyRow>();
+        foreach (var f in folders)
+        {
+            string folder = f.Folder ?? "";
+            JsonElement? st = f.Status is { ValueKind: JsonValueKind.Object } ? f.Status : null;
+            string? device = TextOf(Member(st, "device"));
+            if (device is null || device.Trim(' ').Length == 0 || device.Any(c => c < 32 || c == 127)) device = folder;
+            string? system = TextOf(Member(st, "system"));
+            long last = IsoSeconds(TextOf(Member(st, "lastOk")));
+            if (last > nowS + DayS) last = 0;
+            long days = last != 0 ? Math.Max(0, nowS - last) / DayS : -1;
+            rows.Add(new FamilyRow
+            {
+                Folder = folder, Device = device, SystemName = system is not null && Systems.Contains(system) ? system : "",
+                Files = Count(WholeNumber(Member(st, "files"))), Bytes = Count(WholeNumber(Member(st, "bytes"))),
+                Recent = Count(WholeNumber(Member(st, "recent"))), LastOk = last, Days = days, Late = days >= StaleDays,
+                Own = string.Equals(folder, own, StringComparison.Ordinal),
+            });
+        }
+        return rows.OrderBy(r => !r.Own).ThenBy(r => AsciiLower(r.Folder), StringComparer.Ordinal).ThenBy(r => r.Folder, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Whole days since a backup last finished, or, when none has since it was turned on or given another drive, since
+    /// then (the later of the two). 0 when neither is known, or the clock went backwards. See movecore.health_days.
+    /// </summary>
+    public static long HealthDays(long nowS, long? lastOkS, long? sinceS)
+    {
+        long from = Math.Max(lastOkS ?? 0, sinceS ?? 0);
+        if (from <= 0 || nowS <= from) return 0;
+        return (nowS - from) / DayS;
+    }
+
+    /// <summary>
+    /// The one answer the backup opens with: the first of these that applies. <see cref="HealthWords"/> has the words.
+    /// off (it is off, or no drive is chosen) · damaged (copies on the drive could not be read back correctly) · act
+    /// (only the person can get it going again: wait is sign_in or full) · working (a backup, Make room or a check is
+    /// running now) · late (no backup has finished for <see cref="StaleDays"/> days or more) · first (the first backup
+    /// has not finished yet) · cannot (some files cannot be backed up; everything else may be safe) · waiting (files
+    /// are waiting, or the backup is waiting for something) · safe. See movecore.backup_health.
+    /// </summary>
+    public static string BackupHealth(HealthInput s)
+    {
+        if (s.On != true || s.Drive != true) return "off";
+        if ((s.Damaged ?? 0) > 0 || (s.Lost ?? 0) > 0) return "damaged";
+        string wait = s.Wait ?? "";
+        if (wait is "sign_in" or "full") return "act";
+        if (s.Running == true) return "working";
+        if (HealthDays(s.Now ?? 0, s.LastOk, s.Since) >= StaleDays) return "late";
+        if ((s.LastOk ?? 0) == 0) return "first";
+        if ((s.Cannot ?? 0) > 0) return "cannot";
+        if ((s.Waiting ?? 0) > 0 || wait.Length > 0) return "waiting";
+        return "safe";
+    }
+
+    private static string Num(long n) => n.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The singular form for 1, else the plural with its {n} filled in.</summary>
+    private static string Plural(long n, string one, string many) => n == 1 ? one : many.Replace("{n}", Num(n), StringComparison.Ordinal);
+
+    /// <summary>
+    /// Up to three of n files by name, in plain English: "a.jpg", "a.jpg and b.jpg", "a.jpg, b.jpg and c.jpg", "a.jpg,
+    /// b.jpg, c.jpg and 2 more". With no names: one ("1 file") or many ("{n} files"). See movecore._which.
+    /// </summary>
+    private static string Which(long n, IReadOnlyList<string>? names, string one, string many)
+    {
+        var shown = (names ?? []).Take((int)Math.Clamp(n, 0, 3)).ToList();
+        if (shown.Count == 0) return Plural(n, one, many);
+        long more = n - shown.Count;
+        if (more > 0) return string.Join(", ", shown) + (more == 1 ? " and 1 more" : " and " + Num(more) + " more");
+        return shown.Count == 1 ? shown[0] : string.Join(", ", shown.Take(shown.Count - 1)) + " and " + shown[^1];
+    }
+
+    /// <summary>{when} after "as of": "today at 7:42" stays as it is, "on 1 December" loses its "on". See movecore.as_of.</summary>
+    public static string AsOf(string? when)
+    {
+        when ??= "";
+        return when.StartsWith("on ", StringComparison.Ordinal) ? when[3..] : when;
+    }
+
+    /// <summary>The reason a file too big for the drive's format is given (SPEC.md "Reasons").</summary>
+    public const string Fat32Reason = "it is over 4 GB and the drive's format (FAT32) cannot hold it";
+    /// <summary>The reason a file the app may not read is given.</summary>
+    public const string DeniedReason = "ARK Cleanup is not allowed to read it";
+
+    /// <summary>
+    /// Why a file a backup run tried cannot be backed up, as a code, from the reason the run gave it: "fat32" (too big
+    /// for the drive's format) or "denied" (the app may not read it). "" for every other reason (the drive stopped
+    /// answering or would not accept it, the copy did not match, the file changed or is gone, the drive is full): those
+    /// are the run's, and the next run tries again as usual. See movecore.cannot_why.
+    /// </summary>
+    public static string CannotWhy(string? reason) => reason switch
+    {
+        Fat32Reason => "fat32",
+        DeniedReason => "denied",
+        _ => "",
+    };
+
+    /// <summary>
+    /// The words for a <see cref="BackupHealth"/> code: headline, sentence and button ("" where there is none). A name
+    /// comes from a file on a drive: show it as text, never as markup. See movecore.health_words.
+    /// </summary>
+    public static HealthWording HealthWords(string? code, HealthFacts f)
+    {
+        string drive = string.IsNullOrEmpty(f.Drive) ? "the drive" : f.Drive;
+        string device = string.IsNullOrEmpty(f.Device) ? "device" : f.Device;
+        string when = f.When ?? "";
+        string auto = f.Auto ?? "";
+        string wait = f.Wait ?? "";
+        string head = "", text = "", button = "";
+        switch (code)
+        {
+            case "off":
+                head = "Not backed up yet";
+                text = "Choose a drive once. ARK Cleanup then keeps your photos and videos copied there by itself.";
+                button = "Set up backup";
+                break;
+            case "damaged":
+            {
+                long lost = f.Lost ?? 0, damaged = f.Damaged ?? 0;
+                head = "Some copies on " + drive + " are damaged";
+                if (lost > 0)
+                {
+                    var names = (f.Names ?? []).Take(3).ToList();
+                    string which = string.Join(", ", names);
+                    long more = lost - names.Count;
+                    if (names.Count > 0 && more > 0) which += more == 1 ? " and 1 more" : " and " + Num(more) + " more";
+                    text = Plural(lost, "1 file could not be read back correctly, and it is no longer on this ",
+                        "{n} files could not be read back correctly, and they are no longer on this ") + device;
+                    if (which.Length > 0) text += ": " + which;
+                    text += ". The drive may be wearing out. Copy your ARK Cleanup folder to a new drive soon.";
+                }
+                else
+                {
+                    text = Plural(damaged, "1 copy could not be read back correctly. The original is still on this ",
+                        "{n} copies could not be read back correctly. The originals are still on this ") + device;
+                    text += ", so nothing is lost. If it happens again, the drive may be wearing out.";
+                }
+                button = "OK";
+                break;
+            }
+            case "act":
+            {
+                string named = string.IsNullOrEmpty(f.Drive) ? "The drive" : f.Drive;
+                if (wait == "full")
+                {
+                    head = named + " is full";
+                    text = "Free some room on it, or move to a bigger drive. The backup carries on from where it stopped.";
+                }
+                else
+                {
+                    head = named + " needs you to sign in again";
+                    text = "The backup carries on as soon as you have signed in.";
+                    button = "Sign in";
+                }
+                break;
+            }
+            case "working":
+            {
+                string job = string.IsNullOrEmpty(f.Job) ? "backup" : f.Job;
+                head = job switch { "room" => "Making room now", "check" => "Checking your backup", _ => "Backing up now" };
+                text = !string.IsNullOrEmpty(f.Progress) ? f.Progress
+                    : job switch { "room" => "Making room…", "check" => "Reading copies back from " + drive + "…", _ => "Looking for new files…" };
+                break;
+            }
+            case "late":
+                head = Plural(f.Days ?? 0, "Not backed up for 1 day", "Not backed up for {n} days");
+                text = auto.Length > 0 ? auto : "The backup has not been able to run.";
+                if (wait == "wait_drive") text += " Check that it is plugged in and switched on.";
+                text += " Anything new since then is only on this " + device + ".";
+                button = "Back up now";
+                break;
+            case "first":
+                head = "The first backup is not finished yet";
+                text = auto.Length > 0 ? auto : "It carries on by itself.";
+                break;
+            case "cannot":
+            {
+                long n = Math.Max(1, f.Cannot ?? 0);
+                head = Plural(n, "1 file cannot be backed up", "{n} files cannot be backed up");
+                string which = Which(n, f.CannotNames, "1 file", "{n} files");
+                text = (f.Why ?? "") switch
+                {
+                    "fat32" => which + (n == 1 ? " is" : " are") + " over 4 GB. The format of " + drive + " (FAT32) cannot hold files that big.",
+                    "denied" => "ARK Cleanup is not allowed to read " + which + ".",
+                    _ => which + " could not be copied.",
+                };
+                if ((f.Waiting ?? 0) <= 0 && wait.Length == 0) text += " Everything else is safe.";
+                if (when.Length > 0) text += " Last backed up " + when + ".";
+                break;
+            }
+            case "waiting":
+            {
+                long n = f.Waiting ?? 0;
+                if (n > 0)
+                {
+                    head = Plural(n, "1 new file is waiting", "{n} new files are waiting");
+                    text = auto.Length > 0 ? auto : n == 1 ? "The next backup copies it." : "The next backup copies them.";
+                    if (when.Length > 0) text += " Last backed up " + when + ".";
+                }
+                else
+                {
+                    head = when.Length > 0 ? "Safe as of " + AsOf(when) : "Waiting";
+                    text = auto;
+                }
+                break;
+            }
+            case "safe":
+            {
+                long n = f.Safe ?? 0;
+                head = "Everything is safe";
+                text = n > 0 ? Plural(n, "1 file is on ", "{n} files are on ") + drive + "." : "Nothing needed copying yet.";
+                if (when.Length > 0) text += " Last backed up " + when + ".";
+                break;
+            }
+        }
+        return new HealthWording(head, text, button);
+    }
+
+    /// <summary>
+    /// One row of Everyone on the drive, from a <see cref="FamilyRows"/> row: "Pixel 8 (this phone) · 4212 files ·
+    /// 38 GB · safe as of today at 7:42". deviceWord: "phone", "PC" or "Mac". size: the row's bytes as the app writes
+    /// sizes ("" leaves it out). when: how the app says the row's lastOk ("" gives just "safe"; "on 1 December" gives
+    /// "safe as of 1 December", <see cref="AsOf"/>). The dots are middle dots (U+00B7). See movecore.family_line.
+    /// </summary>
+    public static string FamilyLine(FamilyRow row, string deviceWord, string? size = "", string? when = "")
+    {
+        string line = row.Device.Length > 0 ? row.Device : row.Folder;
+        if (row.Own) line += " (this " + deviceWord + ")";
+        if (row.Files >= 0)
+        {
+            line += row.Files == 1 ? " · 1 file" : " · " + Num(row.Files) + " files";
+            if (!string.IsNullOrEmpty(size)) line += " · " + size;
+        }
+        if (row.LastOk == 0) line += " · no backup date yet";
+        else if (row.Late) line += " · " + Plural(row.Days, "not backed up for 1 day", "not backed up for {n} days");
+        else line += !string.IsNullOrEmpty(when) ? " · safe as of " + AsOf(when) : " · safe";
+        return line;
+    }
+
+    /// <summary>
+    /// An index entry's "remote" names a file inside its device folder: text, not empty, with no "\" or NUL character
+    /// and no empty, "." or ".." segment (so no leading or doubled "/"), so there is no way up or out of the folder.
+    /// See movecore.sound_remote.
+    /// </summary>
+    public static bool SoundRemote(string? r) =>
+        !string.IsNullOrEmpty(r) && !r.Contains('\\') && !r.Contains('\0') && r.Split('/').All(p => p is not ("" or "." or ".."));
+
+    /// <summary>64 hex digits, ASCII 0-9, a-f, A-F only.</summary>
+    private static bool Hex64(string? s) => s is { Length: 64 } && s.All(char.IsAsciiHexDigit);
+
+    /// <summary>
+    /// The index entries Check my backup may read again, in index order, as <see cref="CheckPick"/> takes them: id is
+    /// the remote. Left out: an entry that is not an object (null); one whose remote is not sound
+    /// (<see cref="SoundRemote"/>) or was named by an earlier entry (any earlier entry, even one left out); one whose
+    /// size is not a whole number from 0 to <see cref="MaxCount"/>; one whose sha256 is not 64 hex digits; one marked
+    /// damaged. Checked: the later of <see cref="IsoSeconds"/> of its "checked" and of its "moved", in ms (0 when
+    /// neither reads). See movecore.check_candidates.
+    /// </summary>
+    public static IReadOnlyList<CheckEntry> CheckCandidates(IEnumerable<CheckIndexEntry?> entries)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<CheckEntry>();
+        foreach (var e in entries)
+        {
+            if (e is null || e.Remote is not { } r || !SoundRemote(r) || !seen.Add(r)) continue;
+            long size = Count(e.Size);
+            if (size < 0 || !Hex64(e.Sha256) || e.Damaged) continue;
+            list.Add(new CheckEntry(r, size, Math.Max(IsoSeconds(e.Checked), IsoSeconds(e.Moved)) * 1000));
+        }
+        return list;
+    }
+
+    /// <summary>Compares two names by code point, as the reference sorts them (UTF-16 order differs only above U+D7FF).</summary>
+    internal static int CompareCodePoints(string a, string b)
+    {
+        int n = Math.Min(a.Length, b.Length);
+        for (int i = 0; i < n; i++)
+        {
+            int x = a[i], y = b[i];
+            if (x == y) continue;
+            if (x >= 0xD800) x += x >= 0xE000 ? -0x800 : 0x2000;      // surrogates (U+10000 and up) come after U+E000..U+FFFF
+            if (y >= 0xD800) y += y >= 0xE000 ? -0x800 : 0x2000;
+            return x.CompareTo(y);
+        }
+        return a.Length.CompareTo(b.Length);
+    }
+
+    /// <summary>
+    /// Which copies on the drive Check my backup reads again now: those left alone longest first (same time: by id).
+    /// Left out: a copy checked within the last <see cref="CheckRestDays"/> days (0 &lt;= now - checked &lt; that). Taken
+    /// until there are maxFiles of them or their sizes add up to maxBytes (the entry that crosses that line is
+    /// included, so a file bigger than the line still gets its turn). See movecore.check_pick.
+    /// </summary>
+    public static IReadOnlyList<string> CheckPick(IEnumerable<CheckEntry> entries, long nowMs, int maxFiles = CheckFiles, long maxBytes = CheckBytes)
+    {
+        long rest = CheckRestDays * DayMs;
+        var order = entries.Where(e => !(e.Checked <= nowMs && e.Checked > nowMs - rest)).ToList();
+        order.Sort((a, b) => a.Checked != b.Checked ? a.Checked.CompareTo(b.Checked) : CompareCodePoints(a.Id, b.Id));
+        var pick = new List<string>();
+        long got = 0;
+        foreach (var e in order)
+        {
+            if (pick.Count >= maxFiles || got >= maxBytes) break;
+            pick.Add(e.Id);
+            got = e.Size > 0 ? AddCapped(got, e.Size) : got + e.Size;
+        }
+        return pick;
+    }
+
+    /// <summary>
+    /// What Check my backup says when it has finished. checked: copies read back; bad: those that read wrong; skipped:
+    /// copies it picked but could not look at just now (they come first again next time). See movecore.check_text.
+    /// </summary>
+    public static string CheckText(long checkedCopies, long bad, string? drive, long skipped = 0)
+    {
+        string d = string.IsNullOrEmpty(drive) ? "the drive" : drive;
+        if (checkedCopies <= 0)
+            return skipped > 0 ? "Could not check the copies on " + d + " just now. ARK Cleanup tries again later."
+                : "Every copy on " + d + " was checked in the last " + Num(CheckRestDays) + " days.";
+        string text = Plural(checkedCopies, "Checked 1 copy on ", "Checked {n} copies on ") + d + ".";
+        text += bad <= 0 ? checkedCopies == 1 ? " It is intact." : " All of them are intact."
+            : Plural(bad, " 1 could not be read back correctly.", " {n} could not be read back correctly.");
+        if (skipped > 0) text += Plural(skipped, " 1 more could not be checked just now.", " {n} more could not be checked just now.");
+        return text;
+    }
+
+    /// <summary>
+    /// Where a copy that reads wrong is put aside, next to its place, so a good copy can take its name: "clip.mp4" →
+    /// "clip (damaged).mp4", then "clip (damaged 2).mp4"; "README" → "README (damaged)"; a leading dot is no
+    /// extension. See movecore.damaged_name.
+    /// </summary>
+    public static string DamagedName(string name, int n = 1)
+    {
+        string tag = n <= 1 ? " (damaged)" : " (damaged " + Num(n) + ")";
+        int dot = name.LastIndexOf('.');
+        return dot > 0 ? name[..dot] + tag + name[dot..] : name + tag;
+    }
+
+    /// <summary>
+    /// How long the drive's room will last at the rate files were added lately. free: the drive's free bytes (below 0:
+    /// it does not say). recent: the bytes added in the last <see cref="RecentDays"/> days by everyone who backs up to
+    /// it. days = free x RecentDays / recent, whole days, at most 36500; -1 with no text when it cannot be said. Tight:
+    /// under 60 days, which the apps show as a caution. See movecore.runway.
+    /// </summary>
+    public static RunwayResult Runway(long free, long recent, string? drive = "")
+    {
+        if (free < 0 || recent <= 0) return new RunwayResult(-1, false, "");
+        long days = (long)Int128.Min(36500, (Int128)free * RecentDays / recent);
+        string d = string.IsNullOrEmpty(drive) ? "The drive" : drive;
+        string text;
+        if (days < 1) text = d + " is almost full.";
+        else if (days < 14) text = d + " is almost full: room for about " + Plural(days, "1 more day", "{n} more days") + " of new files.";
+        else if (days < 60) text = d + " is filling up: room for about " + Num(days / 7) + " more weeks of new files.";
+        else if (days < 730) text = d + " has room for about " + Num(days / 30) + " more months of new files.";
+        else if (days < 3650) text = d + " has room for about " + Num(days / 365) + " more years of new files.";
+        else text = d + " has room for more than 10 years of new files.";
+        return new RunwayResult(days, days < 60, text);
+    }
+
+    /// <summary>
+    /// May the app remind the person now (a notification on a phone)? Only when the backup needs them (health late,
+    /// act or damaged), and at most once in <see cref="NudgeDays"/> days. Never reminded yet, or a clock that went
+    /// backwards: yes. Windows shows no reminder in this round; the rule is here so every port has it. See movecore.nudge_due.
+    /// </summary>
+    public static bool NudgeDue(long nowS, long? lastNudgeS, string? health)
+    {
+        if (health is not ("late" or "act" or "damaged")) return false;
+        if (lastNudgeS is not long last || last == 0 || nowS < last) return true;
+        return nowS - last >= NudgeDays * DayS;
+    }
+
+    private static readonly string[] ReadmeLines =
+    [
+        ReadmeFirst,
+        "========================",
+        "",
+        "This folder holds the files that ARK Cleanup copied from your phones and",
+        "computers. Please do not rename, move or delete anything inside it.",
+        "",
+        "What is in this folder",
+        "----------------------",
+        "Each phone or computer has a folder here with its own name. Inside it,",
+        "every file keeps its name and its place: a photo from Pictures is in",
+        "Pictures. (A few characters that drives cannot store are written as _.)",
+        "They are ordinary files. You can open any photo, video or document",
+        "straight from this drive, on any computer, without ARK Cleanup.",
+        "",
+        "To get your files back",
+        "----------------------",
+        "With ARK Cleanup: open the app on your phone or computer, choose Bring",
+        "everything back, and choose this drive. Files go back where they were.",
+        "Nothing that is already there is replaced.",
+        "",
+        "Without ARK Cleanup: copy the folders you want from this drive to your",
+        "phone or computer.",
+        "",
+        "A new phone or computer",
+        "-----------------------",
+        "Install ARK Cleanup on it, choose Bring everything back, and choose this",
+        "drive. Then turn on Back up by itself there too.",
+        "",
+        "A bigger drive",
+        "--------------",
+        "Copy this whole \"ARK Cleanup\" folder to the new drive. Then choose the",
+        "new drive in the app. ARK Cleanup finds what is already there and copies",
+        "only what is new.",
+        "",
+        "One drive is not enough for what you cannot replace",
+        "---------------------------------------------------",
+        "A drive can fail, get lost or be stolen. For photos and papers that",
+        "matter, keep a second copy of this folder on another drive, in another",
+        "place, and bring it up to date every few months.",
+        "",
+        "The hidden files",
+        "----------------",
+        "Files here whose names start with \".ark\" are the app's own notes: which",
+        "files it copied, and when. Leave them where they are.",
+        "",
+        "ARK Cleanup is free: https://github.com/ir-dev/ark-cleanup-backup",
+    ];
+
+    /// <summary>
+    /// What <see cref="Readme"/> says, the same from every app: plain ASCII with CR LF line ends, so the oldest Notepad
+    /// shows it right. <see cref="ReadmeDue"/> says when an app writes it. See movecore.readme_text.
+    /// </summary>
+    public static string ReadmeText() => string.Join("\r\n", ReadmeLines) + "\r\n";
+
+    private static readonly string[] NoOldReadmes = [];
+
+    /// <summary>
+    /// The SHA-256 (hex, lower case) of every Read me text an earlier version of the apps wrote. Only a file that is
+    /// exactly one of these is replaced by the current text. None yet: this text is the first. See movecore.README_OLD.
+    /// </summary>
+    public static IReadOnlyList<string> ReadmeOld => ReadmeOldHere.Value ?? NoOldReadmes;
+
+    /// <summary>Tests only: a <see cref="ReadmeOld"/> for the code that runs from here on in this flow (the Mac's tests patch README_OLD).</summary>
+    internal static readonly AsyncLocal<IReadOnlyList<string>?> ReadmeOldHere = new();
+
+    /// <summary>
+    /// Should the app write <see cref="Readme"/> now? sha256: the hex SHA-256 of the file the drive holds under that
+    /// name, null when it has none. Yes when it has none, or holds exactly a text an earlier version wrote
+    /// (<see cref="ReadmeOld"/>, any case of hex). Anything else is left alone: the current text, a text a newer version
+    /// wrote, or a file the family made or added notes to (one longer than 64 KiB is never read, and is left alone too).
+    /// See movecore.readme_due.
+    /// </summary>
+    public static bool ReadmeDue(string? sha256) => sha256 is null || ReadmeOld.Contains(sha256.ToLowerInvariant(), StringComparer.Ordinal);
 }

@@ -364,4 +364,98 @@ class CloudTest {
     @Test fun `OneDrive - back up by itself, and make room only for copies whose hash is the same`() = backupAndRoom(oneDrive())
     @Test fun `OneDrive (quickXor) - back up by itself, and make room only for copies whose hash is the same`() = backupAndRoom(oneDrive("quickxor"))
     @Test fun `Dropbox - back up by itself, and make room only for copies whose hash is the same`() = backupAndRoom(dropbox())
+
+    // ------------------------------------------------------------------------------------------------ check my backup
+
+    /**
+     * SPEC.md "A backup a family can live with": a cloud signed in from a phone is checked without downloading. The
+     * copy is right when the cloud still holds it with the recorded size and, where the cloud gives a SHA-256 of the
+     * stored file (`sha256`), the recorded hash.
+     */
+    private fun checkedWithoutDownloading(c: Cloud, givesSha: Boolean) {
+        c.signIn()
+        val phone = tmp.newFolder(); val state = tmp.newFolder()
+        val a = file(phone, "DCIM/a.jpg", 9000); val v = file(phone, "DCIM/v.mp4", chunk + 31); val x = file(phone, "DCIM/x.jpg", 4000); val k = file(phone, "DCIM/k.jpg", 700)
+        val id = DriveCheck.check(c.dest(), device, measure = false).id
+        assertEquals("the cloud folder explains itself too", MoveCore.readmeText(), c.bytes("/" + MoveCore.README).toString(Charsets.US_ASCII))
+        val drives = Drives(File(state, "drives.json")).apply { remember(c.rec.copy(id = id)) }
+        var clock = 0L
+        val b = Backup(state, FileSources, { c.dest() }, drives, MovedList(File(state, "moved.json")), { device }, { File(it).relativeTo(phone).path },
+            conditions = { MoveCore.Auto(charging = true, battery = 90, online = true) }, now = { System.currentTimeMillis() + clock },
+            defaultFolders = { listOf(File(phone, "DCIM").path) }, saveEveryMs = 0, zone = { java.time.ZoneId.of("UTC") })
+        b.store.change { it.on = true; it.driveId = id }
+        assertEquals(4, b.turn("periodic").copied)
+        val status = JSONObject(c.bytes("/$device/" + MoveCore.STATUS).toString(Charsets.UTF_8))
+        assertEquals(listOf<Any>(device, "Android", 4), listOf(status.getString("device"), status.getString("system"), status.getInt("files")))
+        val s = b.status()
+        assertEquals(listOf<Any>("safe", 1, true, "Everyone on " + c.fake.app.name), listOf(s.health, s.family.size, s.family[0].row.own, s.familyTitle))
+
+        fun downloads() = c.fake.seen.count { "/dl/" in it || it.endsWith("files/download") }
+        clock += 31 * MoveCore.DAY_MS
+        var before = downloads()
+        var out = b.checkNow()
+        assertEquals(listOf(4, 0, 0), listOf(out.checked, out.damaged, out.lost))
+        assertEquals("Checked 4 copies on ${c.fake.app.name}. All of them are intact.", out.text)
+        assertEquals("nothing was downloaded for it (only the marker and the index were read)", before + 2, downloads())
+
+        // A month on: one copy is shorter, one is gone, one has other content of the same length, and one is as it was.
+        clock += 31 * MoveCore.DAY_MS
+        val short = ByteArray(3999) { 1 }
+        c.fake.files["/$device/DCIM/x.jpg"] = FakeCloud.Stored(short, "")
+        c.fake.files.remove("/$device/DCIM/v.mp4")
+        c.fake.files["/$device/DCIM/a.jpg"] = FakeCloud.Stored(ByteArray(9000) { 1 }, "")
+        before = downloads()
+        out = b.checkNow()
+        assertEquals(listOf(4, if (givesSha) 3 else 2, 0), listOf(out.checked, out.damaged, out.lost))
+        assertEquals("no copy was downloaded: only the index and the marker (again after each copy found wrong, SPEC.md)", before + 2 + out.damaged, downloads())
+        assertEquals("the damaged copy was put aside, not deleted", short.toList(), c.bytes("/$device/DCIM/x (damaged).jpg").toList())
+        assertFalse(c.fake.files.containsKey("/$device/DCIM/x.jpg"))
+        assertTrue("a check never removes an original", listOf(a, v, x, k).all { it.isFile })
+        assertEquals("damaged", b.status().health)
+        assertEquals(if (givesSha) 3 else 2, b.turn("manual").copied)
+        for (f in listOf(v, x, k) + (if (givesSha) listOf(a) else emptyList())) assertEquals(f.name, sha256(f.readBytes()), sha256(c.bytes("/$device/DCIM/" + f.name)))
+        b.acknowledge()
+        assertEquals("safe", b.status().health)
+
+        // The original is gone (as after Make room) and the cloud's copy has shrunk: it stays where it is, named and counted.
+        k.delete()
+        c.fake.files["/$device/DCIM/k.jpg"] = FakeCloud.Stored(ByteArray(10) { 2 }, "")
+        clock += 31 * MoveCore.DAY_MS
+        out = b.checkNow()
+        assertEquals(listOf<Any>(0, 1, listOf("k.jpg")), listOf(out.damaged, out.lost, out.names))
+        assertEquals(10, c.bytes("/$device/DCIM/k.jpg").size)
+        assertFalse(c.fake.files.keys.any { "k (damaged" in it })
+
+        // A cloud that does not answer (or wants a sign-in) while a copy is asked about: that copy is skipped, never called
+        // damaged, and the check stops there, undated (review: a cloud that does not answer is skip, never damaged).
+        for (silence in listOf<() -> Exception>({ co.immanuel.arkcleanup.core.DriveGone() }, { SignIn() })) {
+            clock += 31 * MoveCore.DAY_MS
+            val quiet = Backup(state, FileSources, { Silent(c.dest(), silence) }, drives, MovedList(File(state, "moved.json")), { device }, { File(it).relativeTo(phone).path },
+                now = { System.currentTimeMillis() + clock }, defaultFolders = { listOf(File(phone, "DCIM").path) }, saveEveryMs = 0)
+            val checkedAt = quiet.store.load().checkedAt
+            out = quiet.checkNow()
+            assertEquals(listOf<Any>(0, 0, 0, 1, false, true), listOf(out.checked, out.damaged, out.lost, out.skipped, out.complete, out.gone))
+            assertEquals("Could not check the copies on ${c.fake.app.name} just now. ARK Cleanup tries again later.", out.text)
+            assertEquals(listOf<Any>(0, 1, checkedAt), quiet.store.load().let { listOf(it.damaged, it.lost, it.checkedAt) })
+            assertTrue(listOf(a, v, x).all { c.fake.files.containsKey("/$device/DCIM/" + it.name) })
+        }
+
+        // Signed out: the check says so and judges nothing.
+        clock += 31 * MoveCore.DAY_MS
+        c.fake.refresh = ""; c.fake.access = ""
+        try { b.checkNow(); fail("checked while signed out") } catch (e: SignIn) { }
+        assertEquals(0 to 1, b.store.load().damaged to b.store.load().lost)
+        assertTrue(c.fake.problems.toString(), c.fake.problems.isEmpty())
+    }
+
+    /** A cloud whose answers about the copies in DCIM stop coming: `silence` is what asking it throws. */
+    private class Silent(private val inner: Dest, private val silence: () -> Exception) : Dest by inner {
+        private fun ask(rel: String) { if ("/DCIM/" in rel) throw silence() }
+        override fun remoteHash(rel: String): co.immanuel.arkcleanup.core.RemoteHash? { ask(rel); return inner.remoteHash(rel) }
+        override fun size(rel: String): Long { ask(rel); return inner.size(rel) }
+    }
+
+    @Test fun `OneDrive - check my backup asks the cloud and downloads nothing`() = checkedWithoutDownloading(oneDrive(), givesSha = true)
+    @Test fun `OneDrive (quickXor) - check my backup compares the size where no SHA-256 is given`() = checkedWithoutDownloading(oneDrive("quickxor"), givesSha = false)
+    @Test fun `Dropbox - check my backup compares the size and downloads nothing`() = checkedWithoutDownloading(dropbox(), givesSha = false)
 }

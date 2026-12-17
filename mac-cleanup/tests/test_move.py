@@ -134,6 +134,71 @@ class Vectors(unittest.TestCase):
                 q.update(data[i:i + 1000])
             self.assertEqual(q.base64(), e["out"], e)
 
+    def test_third_round_vectors(self):
+        v = self.v
+        c = v["constants3"]
+        self.assertEqual((c["status"], c["readme"], c["readmeFirst"], c["staleDays"], c["checkRestDays"]),
+                         (M.STATUS, M.README, M.README_FIRST, M.STALE_DAYS, M.CHECK_REST_DAYS))
+        self.assertEqual((c["checkFiles"], c["checkBytes"], c["checkNowFiles"], c["checkNowBytes"], c["checkEvery"]),
+                         (M.CHECK_FILES, M.CHECK_BYTES, M.CHECK_NOW_FILES, M.CHECK_NOW_BYTES, M.CHECK_EVERY))
+        self.assertEqual((c["recentDays"], c["nudgeDays"], c["maxCount"], c["systems"]),
+                         (M.RECENT_DAYS, M.NUDGE_DAYS, M.MAX_COUNT, list(M.SYSTEMS)))
+        self.assertEqual((c["statusMaxBytes"], c["familyMax"]), (M.STATUS_MAX_BYTES, M.FAMILY_MAX))
+        self.assertEqual((c["readmeOld"], c["fat32Reason"], c["deniedReason"]),
+                         (list(M.README_OLD), M.FAT32_REASON, M.DENIED_REASON))
+        for e in v["iso_seconds"]:
+            self.assertEqual(M.iso_seconds(e["in"]), e["out"], e)
+        for e in v["index_totals"]:
+            self.assertEqual(M.index_totals(e["entries"], e["now"]), e["out"], e)
+        for e in v["family_rows"]:
+            self.assertEqual(M.family_rows(e["folders"], e["own"], e["now"]), e["out"], e)
+        for e in v["health_days"]:
+            self.assertEqual(M.health_days(e["now"], e["lastOk"], e["since"]), e["out"], e)
+        for e in v["backup_health"]:
+            self.assertEqual(M.backup_health(e["in"]), e["out"], e)
+        for e in v["health_words"]:
+            self.assertEqual(M.health_words(e["code"], e["facts"]), e["out"], e)
+        for e in v["family_line"]:
+            self.assertEqual(M.family_line(e["row"], e["deviceWord"], e["size"], e["when"]), e["out"], e)
+        for e in v["check_pick"]:
+            self.assertEqual(M.check_pick(e["entries"], e["now"], e["maxFiles"], e["maxBytes"]), e["out"], e)
+        for e in v["check_text"]:
+            self.assertEqual(M.check_text(e["checked"], e["bad"], e["drive"], e["skipped"]), e["out"], e)
+        for e in v["damaged_name"]:
+            self.assertEqual(M.damaged_name(e["name"], e["n"]), e["out"], e)
+        for e in v["runway"]:
+            self.assertEqual(M.runway(e["free"], e["recent"], e["drive"]), e["out"], e)
+        for e in v["nudge_due"]:
+            self.assertEqual(M.nudge_due(e["now"], e["last"], e["health"]), e["out"], e)
+        for e in v["is_damaged"]:
+            self.assertEqual(M.is_damaged(e["entry"]), e["out"], e)
+        for e in v["as_of"]:
+            self.assertEqual(M.as_of(e["in"]), e["out"], e)
+        for e in v["cannot_why"]:
+            self.assertEqual(M.cannot_why(e["in"]), e["out"], e)
+        for e in v["sound_remote"]:
+            self.assertEqual(M.sound_remote(e["in"]), e["out"], e)
+        for e in v["check_candidates"]:
+            self.assertEqual(M.check_candidates(e["entries"]), e["out"], e)
+        for e in v["readme_due"]:
+            self.assertEqual(M.readme_due(e["sha256"]), e["out"], e)
+        r = v["readme"]
+        text = M.readme_text()
+        self.assertEqual((r["name"], r["text"], r["bytes"]), (M.README, text, len(text.encode("utf-8"))))
+        self.assertEqual(hashlib.sha256(text.encode("utf-8")).hexdigest(), r["sha256"])
+        self.assertTrue(text.startswith(M.README_FIRST + "\r\n"))
+        self.assertTrue(all(ord(ch) < 128 for ch in text), "plain ASCII, so any editor shows it right")
+        self.assertNotIn("\n", text.replace("\r\n", ""), "CR LF line ends only")
+
+    def test_iso_seconds_agrees_with_the_calendar(self):
+        """The arithmetic in iso_seconds against the library, day by day across leap years and centuries."""
+        import calendar
+        for year in (1970, 1999, 2000, 2024, 2026, 2100, 2400):
+            for month in range(1, 13):
+                for day in (1, 15, calendar.monthrange(year, month)[1]):
+                    text = "%04d-%02d-%02dT13:14:15Z" % (year, month, day)
+                    self.assertEqual(M.iso_seconds(text), calendar.timegm((year, month, day, 13, 14, 15)), text)
+
 
 # ---------------------------------------------------------------------------------------------- engine helpers
 

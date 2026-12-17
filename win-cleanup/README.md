@@ -1,8 +1,8 @@
 # ARK Cleanup & Backup (ARK Cleanup for Windows)
 
 ARK Cleanup & Backup (ARK Cleanup for short) finds what is filling up a Windows PC, says in plain words why each item is safe to remove (or not),
-and removes only what you pick. It works offline: no account, no advertising, no telemetry. The one thing that uses the
-network is **Move to a drive**, and only to a drive of yours on the home network (see below).
+and removes only what you pick. It works offline: no account, no advertising, no telemetry. The only things that use the
+network are **Move to a drive** and **Back up by itself**, and only to a drive of yours (see below).
 
 It is the Windows member of the ARK Cleanup family, built on the same three cards and the same wording as
 [`../mac-cleanup`](../mac-cleanup/README.md) (Python, the macOS app) and [`../android-cleanup`](../android-cleanup/README.md)
@@ -39,11 +39,12 @@ Needs the .NET 10 SDK (pinned in `global.json`). Installers build on Windows (Wi
 (`brew install msitools osslsigncode`); see `RELEASE.md` › Two ways to build.
 Windows 10 version 2004 (build 19041) or later, x64 or ARM64.
 
-## The five parts
+## The six parts
 
 | Page | What it does |
 |---|---|
-| **Clean** | A ring showing how full the Windows drive is, one sentence ("You could free up to 58 GB"), the three cards. *Clean all of this* on the first card; the others open a list grouped by the app or project the files belong to, with a search box, a switch per group and per item, *Show me*, *Hide this*, a sticky bar that totals the selection with **Move to a drive** beside *Free up space*, and one confirmation (Recycle Bin, Delete now, or *Move them to a drive instead*; a tick for "Worth a look"). |
+| **Clean** | A ring showing how full the Windows drive is, one sentence ("You could free up to 58 GB"), the three cards. *Clean all of this* on the first card; the others open a list grouped by the app or project the files belong to, with a search box, a switch per group and per item, *Show me*, *Hide this*, a sticky bar that totals the selection with **Move to a drive** beside *Free up space*, and one confirmation (Recycle Bin, Delete now, or *Move them to a drive instead*; a tick for "Worth a look"). Below the cards, the **Back up by itself** card. |
+| **Backup** | **Back up by itself**: the one plain answer, the switch, the drive, the folders, Check my backup, Bring everything back, everyone on the drive, Make room by itself (below). |
 | **Windows** | Windows' own leftovers: update files, the previous Windows, upgrade leftovers, the update sharing cache, the component store (DISM), memory dumps, error reports, old logs, restore points, the hibernation file, older driver packages, unused profiles (policy), CompactOS. *Measure everything* sizes the admin-only ones. |
 | **Apps** | Large apps Windows has no record of you opening in months (UserAssist), superseded .NET SDKs, Steam games not played in months, big Epic games, and what starts with Windows (switched off the Task Manager way). |
 | **Insights** | Drives, space by kind of file, biggest folders, tool clean-ups (WSL disks, Docker, Outlook's offline copy, search index, Storage Sense, pending restart), and what ARK Cleanup deliberately leaves alone. |
@@ -99,8 +100,11 @@ apps: `../move-spec/SPEC.md` (wording, journal, on-drive layout, test vectors); 
   (passive, EPSV then PASV, TLS whenever offered, names in UTF-8). A new FTP server then asks **Choose a folder on
   {drive}** (open, Up one folder, New folder, Use this folder); a remembered one keeps its folder. The check measures
   room and speed and estimates the time.
-* **Only to a drive at home.** Every address, and every address a name resolves to, must be private, link-local or
-  loopback; checked on every connection. SMB1-only routers are refused. Windows 11 24H2's SMB refusals (signing, guest
+* **Home first.** A drive found on the network, and every address a name for a drive at home resolves to, must be
+  private, link-local or loopback; checked on every connection. Only an FTP address the person types can lead beyond
+  home (SPEC.md "Servers beyond home": TLS with a certificate that checks out). This app has no screen yet for the
+  questions about an unchecked certificate or a server that does not encrypt, so such a server is not used. SMB1-only
+  routers are refused. Windows 11 24H2's SMB refusals (signing, guest
   access) are explained in plain words; ARK Cleanup never changes Windows' settings.
 * **Copied, checked, then removed.** 4 MiB chunks with SHA-256 each; the whole file is read back from the drive and
   compared; a bad chunk is rewritten once; the file is renamed into place and checked again for changes on the PC before
@@ -118,12 +122,76 @@ apps: `../move-spec/SPEC.md` (wording, journal, on-drive layout, test vectors); 
 
 Back up by itself, Make room by itself and Bring everything back (`Backup.cs`, `RestoreAll.cs`) follow
 `../move-spec/SPEC.md` too, with **Folders of your own** (`OwnFolders.cs`, added 2026-12-05): any folder on the PC added
-to the backup, with the folder on the drive its files go to. They have the engine and its tests only: there is no Back up
-by itself screen in this app yet.
+to the backup, with the folder on the drive its files go to. Their screen is the next section.
+
+The third round of SPEC.md, "a backup a family can live with" (`BackupFamily.cs`, added 2026-12-15), is in the engine
+too. A run that reached the drive ends by reading a few copies back (**Check my backup**: at most once a day, never
+after **Back up now**), leaving this PC's `.ark-status.json` in its folder, reading the other devices' status files into
+the local `family.json`, and making sure `Read me first.txt` is in the drive's `ARK Cleanup` folder. A check never
+removes an original and never deletes anything on the drive: a copy that reads wrong while its original is still good
+is renamed "name (damaged).ext" and copied again; any other is left where it is and reported. A status file is only ever
+shown. The screen binds to one object, `BackupKeeper.Status()` (`BackupStatus`): the one plain answer (headline,
+sentence, button), **Everyone on {drive}**, the room line and what the last check found, with the wording made by
+`MoveCore` (`HealthWords`, `FamilyLine`, `CheckText`, `Runway`, `ReadmeText`).
+
+The review of the Mac reference (2026-12-16, vectors version 3) changed this round, and the port follows it. A file too
+big for a FAT32 drive, or one the app may not read, is named in its own answer (`cannot`) and no longer makes the backup
+look late. A check calls nothing damaged on a drive that went away or was swapped (it stops and says so), skips a copy
+whose original cannot be looked at or is on a disk that is not connected, steps aside within a file when a move asks for
+the drive, and is dated only when it went through everything it picked. A copy marked damaged is no copy anywhere: it is
+copied again and not counted as safe, offered to Make room or brought back (Bring everything back takes the newest
+version that is sound). Each step after a run stands on its own, the Read me is
+renewed only when it is exactly an older text of the app's own (so a family's notes in it stay), times read "today at
+7:42" or, where the PC writes 12-hour times, "today at 7:42 PM", and one index entry with a name no path can hold never
+stops a run, a check, Make room or a restore. Decided after that (2026-12-16): "a file the backup copies today" includes
+the kinds chosen, so with photos and videos only, the damaged copy of any other file is marked and stays, and Make room
+never removes its original; an FTP drive that asks to be signed in again during a check counts as a drive that went
+away; the check after a run goes by the clock as it starts (`lastOk` stays the run's own time); and `safe` counts the
+index as that check left it.
 
 Code: `src/ArkCleanup.Core/Moving/` (MoveCore, the engine, folder and FTP targets, home-network guard, store),
 `src/ArkCleanup.Windows/Drives.cs` + `NativeDrives.cs` (drives, shares, credentials, keep-awake, link speed),
 `src/ArkCleanup.App/ViewModels/MoveViewModel.cs` + `Views/MoveView.axaml`, `Controls/AnimatedWebp.cs`.
+
+## Back up by itself
+
+The **Backup** page (added 2026-12-16) is SPEC.md's "The screen in every app", its eight parts in that order: the one
+plain answer with its one button (**Set up backup**, **Back up now**, **Sign in** or **OK**); the switch; **Where** (the
+drive, and the room left on it); **What** (photos and videos, or everything; the usual folders to tick, at least one;
+**Add a folder…** with its folder on the drive); **When** (**Also on battery**); **Back up now** · **Check my backup** ·
+**Bring everything back**; **Everyone on {drive}**; **Make room by itself** (**Make room now** asks once). **Sign in**
+checks that the drive at that address holds the backup's own marker and never makes one there
+(`DriveFiles.ExpectMarkerAsync`): another drive, or a new disk, gets *This is not {drive}* and nothing changes (SPEC.md
+"Signing in again proves the drive"). Check my backup never looks up a network or device path (`\\server\…`) that the
+drive's index names outside the backup's folders (`BackupCheck.MayLookAt`), and Make room tests a place against the
+chosen folders before it looks at it, so a written-to drive cannot make Windows sign in to a server. All it shows
+is `BackupKeeper.Status()`; its jobs (a run, a check, Make room now) work in the background one at a time, and stop where
+they are when the window closes (a run's journal stays). Text from a drive (device names, file names) is only ever plain
+text.
+
+* **One choice sets it up.** *Set up backup* opens Move to a drive's picker, with its sign-in and check but no speed
+  test; the drive that passes the check becomes the backup's, the switch goes on and a first run starts under the usual
+  conditions. *Bring everything back* uses the same picker, then lists the drive's device folders, this PC's first; the
+  restore holds the drive like a backup run (`RestoreAll.RunHoldingAsync`).
+* **The card.** Below the three cards on the Clean page: the same answer and button; anywhere else on it opens the page.
+* **The scheduled task** (installed and portable editions, `BackupScheduler.KeepsTask`). The switch, *Also on battery*
+  and the drive keep one per-user task in step (`BackupScheduler.Sync` with `BackupTask`'s definition, registered with
+  `schtasks`, never elevated): at sign-in and every 15 minutes it starts `ArkCleanup.exe --backup`, which opens no window,
+  does one run when one is due (`Services/QuietBackup.cs`) and otherwise ends at once. Without *Also on battery* Windows
+  starts it only on AC power. When Windows refuses the task, the page says so and the app backs up while it is open
+  instead.
+* **The Store and organisation MSIX editions** register no task (a package cannot schedule its own executable in a
+  supported way). While the app is open, it offers a run every 15 minutes (the first two minutes after it opens) when
+  one is due, and the page says "This edition backs up while ARK Cleanup is open. Keep it open, or click Back up now."
+* **Never on the sample PC**: no task, no turns, and `--backup --sample` (or `--backup` anywhere but Windows) does nothing.
+* **Policy**: `AllowBackup` or `AllowMoveToDrive` off hides the switch and shows the organisation's words on the page and
+  the card; `AllowMakeRoom` off (or report-only) does the same for Make room by itself. A run refuses to start under
+  such a policy, and the task removes itself at its next start.
+* Times are the PC's own: its culture and time zone ("today at 7:42 PM" where it writes 12-hour times).
+
+Code: `src/ArkCleanup.App/ViewModels/BackupViewModel.cs` + `Views/BackupView.axaml` (the page, the card in
+`Views/CleanView.axaml`, the sheets in `MainWindow.axaml`), `Program.cs` (`--backup`), `Services/QuietBackup.cs`,
+`src/ArkCleanup.Windows/Cloud.cs` (`WindowsBackupSchedule`).
 
 ## What it leaves alone, deliberately
 
@@ -141,7 +209,8 @@ src/ArkCleanup.Core/        no Windows API: runs and is tested anywhere
   Inspection/            Parsers (VDF, UserAssist, DISM, docker df, PowerShell JSON, SDK/driver supersession), SystemCatalogue, StartupApps
   Elevation/             the helper protocol (line-delimited JSON over a pipe), ElevatedWorker, ElevationSession
   Moving/                Move to a drive: MoveCore (shared rules), MoveEngine, BringBack, FolderTarget, FtpTarget, HomeNetwork, DriveService, MoveStore;
-                         Back up by itself: Backup, OwnFolders, RestoreAll, Cloud, BackupTask
+                         Back up by itself: Backup, BackupFamily (check my backup, everyone on the drive, the status the screen shows),
+                         OwnFolders, RestoreAll, Cloud, BackupTask
   Policy/ Audit/ Settings/ Reporting/ Json/ Platform/ Sample/
 src/ArkCleanup.Windows/     P/Invoke, file facts, Recycle Bin, known folders, registry policy, edition, event log, Restart Manager,
                          WindowsSystemInspector (unelevated), WindowsSystemTasks (elevated), ElevationLauncher/ElevatedHost, InstalledApps, startup apps
@@ -170,6 +239,13 @@ Proven here (macOS, 2026-11-12):
 * **UI**: 12 headless tests render every page with Skia and drive the flows on the sample PC: clean all, list selection and
   the bar, Recycle Bin choice, the tick for "Worth a look", search and hide, Analyze and a Windows task, the Store edition,
   report-only policy, startup switches. The screenshots in `store/screenshots` come from them.
+* **Today's counts** (2026-12-17): Core 243 tests, 224 pass here and 19 are skipped (8 need Windows, 11 the FTP and SMB
+  test rig in `../move-spec/test-drive/`); UI 36, all pass. Fifteen of the UI tests are Back up by itself
+  (`BackupScreens.cs`), light and dark: set up by one choice and the first run; the damaged answer until OK; files that
+  cannot be backed up; the card; both policies; the kinds hint and the last ticked folder; Make room now asking once;
+  Bring everything back; a folder of your own; the Store edition's turns with no task; the installed edition's task kept
+  in step, and refused, against a pretend Task Scheduler; what `--backup` starts; and **Sign in** finding another drive,
+  or a new disk, at the backup drive's address (nothing written or remembered) and then its own.
 * **Windows build**: `dotnet publish -r win-x64` from macOS produces `ArkCleanup.exe` (GUI) and `ark-cleanup-cli.exe` (console)
   with icon, version and manifest embedded, plus the Skia/ANGLE natives and the UI Automation backend; 109 MB, ~50 MB zipped.
 * **Deliverables** (`packaging/mac/build.sh`, 2026-11-12, `dist/1.0.0/`): portable zips, MSIs and organisation MSIX for x64 and
@@ -192,6 +268,9 @@ Proven here (macOS, 2026-11-12):
   (format and signatures were checked offline, not by Windows' own installer), and Partner Center's package validation.
   Wine was not an option (Homebrew disabled its cask for failing Gatekeeper).
 * `packaging/build.ps1` (makeappx, makepri, WiX, signtool) has not run. The workflow runs it unsigned on every push.
+* Back up by itself has run only on the sample PC: registering the task with `schtasks`, Task Scheduler starting
+  `ArkCleanup.exe --backup` (and its AC-power and network conditions), the Store edition's turns while open, signing in
+  again to a drive on the network from the answer, and the page with a real USB disk, share or cloud folder are untried.
 * No Store submission yet: the Store identity in `packaging/msix/identity.json` must come from your Partner Center
   account (then `ARK_CLEANUP_EDITIONS=store packaging/mac/build.sh`), and production signing needs your certificate.
 * English only (text is in the sources, as in the sibling apps).

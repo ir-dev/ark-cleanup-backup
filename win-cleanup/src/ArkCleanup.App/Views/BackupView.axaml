@@ -1,0 +1,155 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ArkCleanup.App.ViewModels"
+             xmlns:mv="using:ArkCleanup.Moving"
+             x:Class="ArkCleanup.App.Views.BackupView"
+             x:DataType="vm:BackupViewModel">
+  <!--
+    Back up by itself (move-spec/SPEC.md "The screen in every app"), its eight parts in SPEC's order: the answer; the
+    switch and its line; Where; What; When; Back up now · Check my backup · Bring everything back; Everyone on {drive};
+    Make room by itself. Words come from MoveWords (SPEC.md's table). Text that came from a drive (device names, file
+    names, the drive's label) is bound to TextBlock.Text only: plain text, never markup or an access key.
+  -->
+  <StackPanel Spacing="18">
+    <TextBlock Classes="h1" Text="{x:Static mv:MoveWords.BackupTitle}" />
+
+    <!-- the organisation's policy has it off: no switch, the policy's words -->
+    <Border Classes="banner" IsVisible="{Binding !Allowed}">
+      <TextBlock Classes="wrap" Text="{Binding PolicyText}" />
+    </Border>
+
+    <!-- 1. the answer -->
+    <Border Classes="answer" Classes.safe="{Binding IsSafe}" Classes.neutral="{Binding IsNeutral}" Classes.caution="{Binding IsCaution}"
+            Classes.damaged="{Binding IsDamaged}" IsVisible="{Binding Allowed}">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Ellipse Classes="mark" Classes.safe="{Binding IsSafe}" Classes.neutral="{Binding IsNeutral}" Classes.caution="{Binding IsCaution}"
+                 Classes.damaged="{Binding IsDamaged}" VerticalAlignment="Top" Margin="0,7,14,0" />
+        <StackPanel Grid.Column="1" Spacing="4">
+          <TextBlock Classes="h2 wrap" Text="{Binding Headline}" />
+          <TextBlock Classes="wrap" Text="{Binding Sentence}" />
+        </StackPanel>
+        <Button Grid.Column="2" Classes="primary" VerticalAlignment="Center" Margin="16,0,0,0" Content="{Binding Button}"
+                Command="{Binding AnswerCommand}" IsVisible="{Binding HasButton}" IsEnabled="{Binding CanAnswer}" />
+      </Grid>
+    </Border>
+
+    <Border Classes="card" IsVisible="{Binding Allowed}">
+      <StackPanel Spacing="18">
+        <!-- 2. the switch and its one line -->
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="h3" Text="{x:Static mv:MoveWords.BackupTitle}" />
+            <TextBlock Classes="muted wrap" Text="{x:Static mv:MoveWords.BackupIntro}" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsOn}" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Margin="16,0,0,0"
+                        AutomationProperties.Name="{x:Static mv:MoveWords.BackupTitle}" />
+        </Grid>
+
+        <!-- 3. Where, and the room on the drive under it -->
+        <Grid ColumnDefinitions="110,*,Auto">
+          <TextBlock FontWeight="SemiBold" Text="{x:Static mv:MoveWords.BackupWhere}" />
+          <StackPanel Grid.Column="1" Spacing="2">
+            <TextBlock Classes="wrap" Text="{Binding DriveText}" />
+            <TextBlock Classes="small wrap" Classes.muted="{Binding !RunwayTight}" Classes.caution="{Binding RunwayTight}" Text="{Binding RunwayText}"
+                       IsVisible="{Binding HasRunway}" />
+          </StackPanel>
+          <Button Grid.Column="2" Classes="ghost" VerticalAlignment="Top" Content="{Binding ChooseText}" Command="{Binding ChooseDriveCommand}" />
+        </Grid>
+
+        <!-- 4. What -->
+        <Grid ColumnDefinitions="110,*">
+          <TextBlock FontWeight="SemiBold" Text="{x:Static mv:MoveWords.BackupWhat}" />
+          <StackPanel Grid.Column="1" Spacing="8">
+            <WrapPanel>
+              <RadioButton GroupName="bkKinds" Margin="0,0,20,0" IsChecked="{Binding IsMemories}" Content="{x:Static mv:MoveWords.BackupMemories}" />
+              <RadioButton GroupName="bkKinds" IsChecked="{Binding IsAll}" Content="{x:Static mv:MoveWords.BackupAll}" />
+            </WrapPanel>
+            <ItemsControl ItemsSource="{Binding Folders}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BackupFolderViewModel">
+                  <CheckBox IsChecked="{Binding IsOn}" Margin="0,0,20,0" AutomationProperties.Name="{Binding Name}">
+                    <TextBlock Text="{Binding Name}" />
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding Added}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AddedFolderViewModel">
+                  <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">
+                    <CheckBox IsChecked="{Binding IsOn}" AutomationProperties.Name="{Binding Text}">
+                      <TextBlock Classes="wrap" Text="{Binding Text}" />
+                    </CheckBox>
+                    <TextBlock Grid.Column="1" Classes="muted small" Margin="10,0" VerticalAlignment="Center" Text="{x:Static mv:MoveWords.BackupFolderAway}"
+                               IsVisible="{Binding Away}" />
+                    <Button Grid.Column="2" Classes="link" VerticalAlignment="Center" Content="{x:Static mv:MoveWords.BackupChange}" Command="{Binding ChangeCommand}" />
+                    <Button Grid.Column="3" Classes="link" VerticalAlignment="Center" Content="{x:Static mv:MoveWords.BackupRemoveFolder}" Command="{Binding RemoveCommand}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Classes="ghost" HorizontalAlignment="Left" Content="{Binding AddFolderText}" Command="{Binding AddFolderCommand}" IsEnabled="{Binding !IsChoosing}" />
+            <Border Classes="hint" IsVisible="{Binding KindsHint}">
+              <TextBlock Classes="small wrap" Text="{x:Static mv:MoveWords.BackupKindsHint}" />
+            </Border>
+          </StackPanel>
+        </Grid>
+
+        <!-- 5. When -->
+        <Grid ColumnDefinitions="110,*">
+          <TextBlock FontWeight="SemiBold" Text="{x:Static mv:MoveWords.BackupWhen}" />
+          <StackPanel Grid.Column="1" Spacing="6">
+            <TextBlock Text="{x:Static mv:MoveWords.BackupWhenText}" />
+            <CheckBox IsChecked="{Binding OnBattery}" Content="{x:Static mv:MoveWords.BackupOnBattery}" />
+            <TextBlock Classes="muted small wrap" Text="{Binding WhileOpenText}" IsVisible="{Binding HasWhileOpen}" />
+          </StackPanel>
+        </Grid>
+
+        <!-- 6. Back up now · Check my backup · Bring everything back, then what a check found -->
+        <StackPanel Spacing="8">
+          <WrapPanel>
+            <Button Classes="primary" Margin="0,0,10,0" Content="{Binding NowText}" Command="{Binding BackUpNowCommand}" IsEnabled="{Binding CanNow}" />
+            <Button Classes="ghost" Margin="0,0,10,0" Content="{x:Static mv:MoveWords.CheckButton}" Command="{Binding CheckCommand}" IsEnabled="{Binding CanNow}" />
+            <Button Classes="link" VerticalAlignment="Center" Content="{x:Static mv:MoveWords.RestoreButton}" Command="{Binding BringBackCommand}" />
+          </WrapPanel>
+          <TextBlock Classes="small wrap" Classes.muted="{Binding !CheckBad}" Classes.bad="{Binding CheckBad}" Text="{Binding CheckText}"
+                     IsVisible="{Binding HasCheckText}" />
+        </StackPanel>
+
+        <!-- 7. Everyone on {drive}, once a run has reached the drive. Each row is made from a file on the drive. -->
+        <StackPanel Spacing="6" IsVisible="{Binding HasFamily}">
+          <TextBlock Classes="h3 wrap" Text="{Binding FamilyTitle}" />
+          <ItemsControl ItemsSource="{Binding FamilyRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FamilyLineViewModel">
+                <TextBlock Classes="wrap" Classes.own="{Binding Own}" Classes.caution="{Binding Late}" Classes.muted="{Binding Unknown}" Margin="0,2"
+                           Text="{Binding Text}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted small wrap" Text="{Binding FamilyNote}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- 8. Make room by itself -->
+    <Border Classes="card" IsVisible="{Binding Allowed}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="h3" Text="{x:Static mv:MoveWords.RoomTitle}" />
+        <TextBlock Classes="muted wrap" Text="{x:Static mv:MoveWords.PolicyNoRoom}" IsVisible="{Binding ShowRoomPolicy}" />
+        <StackPanel Spacing="6" IsVisible="{Binding RoomAllowed}">
+          <RadioButton GroupName="bkRoom" IsChecked="{Binding RuleNever}" Content="{x:Static mv:MoveWords.RoomNever}" />
+          <RadioButton GroupName="bkRoom" IsChecked="{Binding RuleAge}" Content="{x:Static mv:MoveWords.RoomAge}" />
+          <RadioButton GroupName="bkRoom" IsChecked="{Binding RuleTight}" Content="{x:Static mv:MoveWords.RoomTight}" />
+          <RadioButton GroupName="bkRoom" IsChecked="{Binding RuleMoved}" Content="{x:Static mv:MoveWords.RoomMoved}" />
+          <TextBlock Classes="muted small wrap" Text="{x:Static mv:MoveWords.RoomNote}" />
+          <Button Classes="ghost" HorizontalAlignment="Left" Margin="0,4,0,0" Content="{Binding RoomNowText}" Command="{Binding RoomNowCommand}"
+                  IsVisible="{Binding HasRoomNow}" IsEnabled="{Binding CanRoomNow}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>
