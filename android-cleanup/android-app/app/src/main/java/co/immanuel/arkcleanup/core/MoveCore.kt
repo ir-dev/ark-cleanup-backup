@@ -972,12 +972,16 @@ object MoveCore {
 
     /**
      * What Check my backup says when it has finished. checked: copies read back; bad: those that read wrong; skipped:
-     * copies it picked but could not look at just now (they come first again next time).
+     * copies it picked but could not look at just now (they come first again next time); copies: how many copies the
+     * index holds (checkCandidates), or -1 when the index is on the drive but cannot be read. "Every copy ... was
+     * checked" is said only when there are copies and none was due: never for an index that is missing or unreadable.
      */
-    fun checkText(checked: Long, bad: Long, drive: String?, skipped: Long = 0): String {
+    fun checkText(checked: Long, bad: Long, drive: String?, skipped: Long, copies: Long): String {
         val d = drive.orEmpty().ifEmpty { "the drive" }
         if (checked <= 0) {
             if (skipped > 0) return "Could not check the copies on $d just now. ARK Cleanup tries again later."
+            if (copies < 0) return "ARK Cleanup could not read the list of copies on $d, so nothing was checked."
+            if (copies == 0L) return "ARK Cleanup found no copies on $d to check."
             return "Every copy on $d was checked in the last $CHECK_REST_DAYS days."
         }
         var out = n(checked, "Checked 1 copy on ", "Checked {n} copies on ") + d + "."

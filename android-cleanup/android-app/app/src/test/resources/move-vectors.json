@@ -6003,6 +6003,7 @@
    "bad": 0,
    "drive": "Family Drive",
    "skipped": 0,
+   "copies": 12,
    "out": "Every copy on Family Drive was checked in the last 30 days."
   },
   {
@@ -6010,6 +6011,7 @@
    "bad": 0,
    "drive": "Family Drive",
    "skipped": 0,
+   "copies": 12,
    "out": "Checked 1 copy on Family Drive. It is intact."
   },
   {
@@ -6017,6 +6019,7 @@
    "bad": 0,
    "drive": "Family Drive",
    "skipped": 0,
+   "copies": 12,
    "out": "Checked 5 copies on Family Drive. All of them are intact."
   },
   {
@@ -6024,6 +6027,7 @@
    "bad": 1,
    "drive": "Family Drive",
    "skipped": 0,
+   "copies": 12,
    "out": "Checked 5 copies on Family Drive. 1 could not be read back correctly."
   },
   {
@@ -6031,6 +6035,7 @@
    "bad": 3,
    "drive": "Family Drive",
    "skipped": 0,
+   "copies": 12,
    "out": "Checked 5 copies on Family Drive. 3 could not be read back correctly."
   },
   {
@@ -6038,6 +6043,7 @@
    "bad": 1,
    "drive": "",
    "skipped": 0,
+   "copies": 1,
    "out": "Checked 1 copy on the drive. 1 could not be read back correctly."
   },
   {
@@ -6045,6 +6051,7 @@
    "bad": 2,
    "drive": "x",
    "skipped": 0,
+   "copies": 4,
    "out": "Every copy on x was checked in the last 30 days."
   },
   {
@@ -6052,6 +6059,7 @@
    "bad": 0,
    "drive": "OneDrive",
    "skipped": 0,
+   "copies": 900,
    "out": "Checked 200 copies on OneDrive. All of them are intact."
   },
   {
@@ -6059,6 +6067,7 @@
    "bad": 0,
    "drive": "",
    "skipped": 0,
+   "copies": 3,
    "out": "Every copy on the drive was checked in the last 30 days."
   },
   {
@@ -6066,6 +6075,7 @@
    "bad": 0,
    "drive": "Family Drive",
    "skipped": 1,
+   "copies": 12,
    "out": "Could not check the copies on Family Drive just now. ARK Cleanup tries again later."
   },
   {
@@ -6073,6 +6083,7 @@
    "bad": 0,
    "drive": "",
    "skipped": 7,
+   "copies": 7,
    "out": "Could not check the copies on the drive just now. ARK Cleanup tries again later."
   },
   {
@@ -6080,6 +6091,7 @@
    "bad": 0,
    "drive": "Family Drive",
    "skipped": 1,
+   "copies": 12,
    "out": "Checked 1 copy on Family Drive. It is intact. 1 more could not be checked just now."
   },
   {
@@ -6087,6 +6099,7 @@
    "bad": 1,
    "drive": "Family Drive",
    "skipped": 2,
+   "copies": 12,
    "out": "Checked 3 copies on Family Drive. 1 could not be read back correctly. 2 more could not be checked just now."
   },
   {
@@ -6094,6 +6107,7 @@
    "bad": 0,
    "drive": "OneDrive",
    "skipped": -1,
+   "copies": 12,
    "out": "Checked 2 copies on OneDrive. All of them are intact."
   },
   {
@@ -6101,7 +6115,64 @@
    "bad": 0,
    "drive": "Family Drive",
    "skipped": 3,
+   "copies": 12,
    "out": "Could not check the copies on Family Drive just now. ARK Cleanup tries again later."
+  },
+  {
+   "checked": 0,
+   "bad": 0,
+   "drive": "Family Drive",
+   "skipped": 0,
+   "copies": 0,
+   "out": "ARK Cleanup found no copies on Family Drive to check."
+  },
+  {
+   "checked": 0,
+   "bad": 0,
+   "drive": "",
+   "skipped": 0,
+   "copies": 0,
+   "out": "ARK Cleanup found no copies on the drive to check."
+  },
+  {
+   "checked": 0,
+   "bad": 0,
+   "drive": "Family Drive",
+   "skipped": 0,
+   "copies": -1,
+   "out": "ARK Cleanup could not read the list of copies on Family Drive, so nothing was checked."
+  },
+  {
+   "checked": 0,
+   "bad": 0,
+   "drive": "",
+   "skipped": 0,
+   "copies": -1,
+   "out": "ARK Cleanup could not read the list of copies on the drive, so nothing was checked."
+  },
+  {
+   "checked": 0,
+   "bad": 0,
+   "drive": "Family Drive",
+   "skipped": 2,
+   "copies": -1,
+   "out": "Could not check the copies on Family Drive just now. ARK Cleanup tries again later."
+  },
+  {
+   "checked": 0,
+   "bad": 0,
+   "drive": "Family Drive",
+   "skipped": 2,
+   "copies": 0,
+   "out": "Could not check the copies on Family Drive just now. ARK Cleanup tries again later."
+  },
+  {
+   "checked": 1,
+   "bad": 0,
+   "drive": "Family Drive",
+   "skipped": 0,
+   "copies": 0,
+   "out": "Checked 1 copy on Family Drive. It is intact."
   }
  ],
  "damaged_name": [

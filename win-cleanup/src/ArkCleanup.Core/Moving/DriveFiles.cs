@@ -154,15 +154,23 @@ public static class DriveFiles
     /// This device's index, to add to. An index that cannot be read (cut short, damaged) is not written over: it is set
     /// aside as .ark-index.json.unreadable first, when the drive allows the rename, and a new one starts.
     /// </summary>
-    public static async Task<DriveIndex> ReadIndexAsync(IMoveTarget target, string device, CancellationToken ct)
+    public static async Task<DriveIndex> ReadIndexAsync(IMoveTarget target, string device, CancellationToken ct) =>
+        (await LoadIndexAsync(target, device, ct).ConfigureAwait(false)).Index;
+
+    /// <summary>
+    /// <see cref="ReadIndexAsync"/>, and whether the index could be read: false when a file is there that is not an
+    /// index (not JSON, or not an object with a "files" list; an empty file too). It is put aside as ever. Nothing there
+    /// at all is no index yet, and reads as true (SPEC.md "Check my backup", what it says).
+    /// </summary>
+    public static async Task<(DriveIndex Index, bool Readable)> LoadIndexAsync(IMoveTarget target, string device, CancellationToken ct)
     {
         string path = IndexPath(device);
-        if (await target.SizeAsync(path, ct).ConfigureAwait(false) < 0) return new DriveIndex { Device = device };
+        if (await target.SizeAsync(path, ct).ConfigureAwait(false) < 0) return (new DriveIndex { Device = device }, true);
         var read = await TryReadIndexAtAsync(target, path, ct).ConfigureAwait(false);
-        if (read is not null) return read;
+        if (read is not null) return (read, true);
         try { await target.RenameAsync(path, path + ".unreadable", ct).ConfigureAwait(false); }
         catch (IOException) { }
-        return new DriveIndex { Device = device };
+        return (new DriveIndex { Device = device }, false);
     }
 
     private static async Task<DriveIndex?> TryReadIndexAtAsync(IMoveTarget target, string path, CancellationToken ct)

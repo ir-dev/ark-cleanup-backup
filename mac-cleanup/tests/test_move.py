@@ -163,7 +163,7 @@ class Vectors(unittest.TestCase):
         for e in v["check_pick"]:
             self.assertEqual(M.check_pick(e["entries"], e["now"], e["maxFiles"], e["maxBytes"]), e["out"], e)
         for e in v["check_text"]:
-            self.assertEqual(M.check_text(e["checked"], e["bad"], e["drive"], e["skipped"]), e["out"], e)
+            self.assertEqual(M.check_text(e["checked"], e["bad"], e["drive"], e["skipped"], e["copies"]), e["out"], e)
         for e in v["damaged_name"]:
             self.assertEqual(M.damaged_name(e["name"], e["n"]), e["out"], e)
         for e in v["runway"]:

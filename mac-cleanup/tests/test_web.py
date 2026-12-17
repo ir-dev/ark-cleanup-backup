@@ -301,7 +301,8 @@ class BackupApi(unittest.TestCase):
         self.bk = Backup(self.home, device="Test Mac", power=lambda: dict(self.power),
                          clock=lambda: time.time() + 600, agent=False)
         self.chosen = []         # what macOS's Choose window would give, one answer per click on Add a folder
-        self.app = create_app(self.scanner, token="t", drive_ok=lambda path: path == str(self.drive), backup=self.bk,
+        self.drives_ok = {str(self.drive)}
+        self.app = create_app(self.scanner, token="t", drive_ok=lambda path: path in self.drives_ok, backup=self.bk,
                               cloud_ok=lambda path: path == str(self.cloud),
                               choose=lambda prompt, start: self.chosen.pop(0) if self.chosen else None)
         self.app.testing = True
@@ -459,6 +460,53 @@ class BackupApi(unittest.TestCase):
         fresh = self.checked(rec)                                 # Change: the usual check makes it a drive of its own
         self.assertNotEqual(fresh["id"], drive["id"])
         self.assertTrue((root / M.MARKER).is_file())
+
+    def test_a_drive_that_holds_the_backup_at_another_place_is_taken_only_for_the_backup(self):
+        """SPEC.md "The backup's id at another place": a copy of the drive's ARK Cleanup folder carries its id. Chosen
+        for Bring everything back or a move, it is refused before anything is written, and the backup keeps its drive;
+        chosen for the backup (Change), it takes the drive's place, as "The drive explains itself" promises."""
+        import shutil
+        from ark_cleanup.mover import same_place
+        rec = {"kind": "folder", "path": str(self.drive), "label": "Test drive"}
+        drive = self.checked(rec)
+        self.post("/api/backup", {"driveId": drive["id"]})
+        bigger = Path(self.tmp.name) / "bigger"
+        bigger.mkdir()
+        shutil.copytree(str(self.drive / M.ROOT), str(bigger / M.ROOT))
+        self.drives_ok.add(str(bigger))
+        copy = {"kind": "folder", "path": str(bigger), "label": "Big Disk"}
+        words = ("It has the same ARK Cleanup folder as Test drive, the drive your backup uses. To use it here, choose "
+                 "it for the backup with Change first.")
+        files = lambda: sorted((str(p.relative_to(bigger)), p.stat().st_mtime_ns) for p in bigger.rglob("*"))
+        before = files()
+        for path, b in (("/api/drives/check", {"drive": copy, "for": "restore"}), ("/api/drives/check", {"drive": copy}),
+                        ("/api/move/plan", {"drive": copy, "ids": []})):
+            r = self.post(path, b)
+            self.assertEqual((r.status_code, r.get_json()["code"], r.get_json()["error"]), (409, "HoldsBackup", words), b)
+            self.assertEqual(files(), before, "nothing is written on it")
+            self.assertEqual([(d["id"], d["path"]) for d in self.mv.drives.all()], [(drive["id"], str(self.drive))])
+            self.assertEqual(self.get("/api/backup")["drive"]["label"], "Test drive", "the backup keeps its drive")
+        r = self.post("/api/drives/check", {"drive": rec, "for": "restore"})
+        self.assertEqual(r.status_code, 200, "the backup's own drive, at its own place, is used as before")
+
+        r = self.post("/api/drives/check", {"drive": copy, "for": "backup"})      # Change: the bigger drive takes over
+        self.assertEqual((r.status_code, r.get_json()["drive"]["id"]), (200, drive["id"]))
+        self.assertEqual([(d["id"], d["path"]) for d in self.mv.drives.all()], [(drive["id"], str(bigger))])
+        self.assertEqual(self.get("/api/backup")["drive"]["label"], "Big Disk")
+        r = self.post("/api/drives/check", {"drive": rec, "for": "restore"})
+        self.assertEqual((r.status_code, r.get_json()["code"]), (409, "HoldsBackup"), "now the old one is elsewhere")
+        self.assertIn("same ARK Cleanup folder as Big Disk,", r.get_json()["error"])
+
+        self.post("/api/backup", {"driveId": ""})                  # no backup: a copy is remembered as before
+        r = self.post("/api/drives/check", {"drive": rec, "for": "restore"})
+        self.assertEqual(r.status_code, 200)
+
+        ftp = {"kind": "ftp", "host": "NAS.local", "port": 21, "base": "/usb1/"}
+        self.assertTrue(same_place(ftp, dict(ftp, host="nas.local", base="/usb1", user="other")))
+        for other in (dict(ftp, host="nas2.local"), dict(ftp, port=2121), dict(ftp, base="/usb2"), rec, dict(ftp, kind="folder")):
+            self.assertFalse(same_place(ftp, other), other)
+        self.assertTrue(same_place(rec, dict(rec, label="renamed", path=str(self.drive) + "/")))
+        self.assertFalse(same_place(rec, dict(rec, kind="cloud")))
 
     def test_the_answer_everyone_on_the_drive_and_check_my_backup(self):
         """The third round through the API the screen uses (SPEC.md "A backup a family can live with")."""

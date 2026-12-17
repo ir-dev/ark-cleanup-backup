@@ -179,6 +179,8 @@ class CheckFound(
     val complete: Boolean = false,
     /** The drive went away while it was read (or another drive answered in its place): nothing was judged after that. */
     val gone: Boolean = false,
+    /** How many copies the index holds (MoveCore.checkCandidates); -1: the index is on the drive but could not be read. */
+    val copies: Int = 0,
 )
 
 /** One row of Everyone on {drive}: what is known of a device folder, and the line to show (as text, never as markup). */
@@ -640,15 +642,18 @@ class Backup(
         val lasting = ArrayList<MoveFile>()
         var stays = 0                                   // failed or changed: still waiting
         var tried = false                               // every file picked was tried: nothing stopped the turn
+        val denied = ArrayList<String>()                // chosen folders (or folders in them) the phone would not let the app open
+        var readable = true                             // the index on the drive could be read (loadIndex)
         try {
             dest.connect()
             if (DriveCheck.readMarker(dest) != drive.id) return waits("wait_drive", failed = true)   // another drive at that place
-            idx = readIndex(dest, dev)
+            idx = loadIndex(dest, dev).let { (i, r) -> readable = r; i }
             mover.job?.let { j -> if (j.drive.id != drive.id || j.device != dev) mover.dropJob() }
             val bad = HashSet<String>()
             while (true) {
                 if (mover.job == null) {
-                    val pick = pick(s, idx, dev, dest).filter { it.source !in bad }
+                    denied.clear()
+                    val pick = pick(s, idx, dev, dest, denied).filter { it.source !in bad }
                     waiting = pick.size + stays
                     if (pick.isEmpty()) { tried = true; break }
                     mover.beginBackup(drive, dev, pick.take(batch))
@@ -678,14 +683,16 @@ class Backup(
                 doneNow += done
                 mover.dropJob()
             }
-            // SPEC.md step 6: then Make room by itself, when it is on. Not from a turn that was cut short.
-            if (code.isEmpty() && mover.job == null && !takeover && mono() < untilMs && s.room != "never") {
+            // SPEC.md step 6: then Make room by itself, when it is on. Not from a turn that was cut short, and not while a
+            // check's damaged copies wait for OK: the drive may be wearing out ("Not while copies are damaged").
+            if (code.isEmpty() && mover.job == null && !takeover && mono() < untilMs && s.room != "never" && s.damaged == 0 && s.lost == 0) {
                 room = makeRoom(dest, idx, dev, drive, s, s.room, untilMs) { mustYield() }
                 if (room.count > 0) lastRoom = room
             }
             // SPEC.md step 7, "After the copying": only a run that reached the drive and that nothing stopped. Failed files do not matter.
             if (code.isEmpty() && mover.job == null && !takeover && !halted && mono() < untilMs)
-                afterRun(dest, idx, dev, drive, s, nowS, lastOk = if (failed) s.lastOk else nowS, readBack = !manual, untilMs = untilMs)
+                afterRun(dest, idx, dev, drive, s, nowS, lastOk = if (failed) s.lastOk else nowS, readBack = !manual, untilMs = untilMs,
+                    readable = readable || copied > 0)         // a turn that copied has written the index again
         } catch (e: SignIn) {
             code = "sign_in"
         } catch (e: MoveError) {      // gone, not at home any more, a certificate that changed: all "Waiting for {drive}."
@@ -710,23 +717,31 @@ class Backup(
             if (safe != null) it.safe = safe
             it.waiting = left
             // Only a turn that tried every file it picked says which cannot be backed up; one cut short leaves that as it was.
+            // The folders the phone would not let the app open come first, as "denied" (SPEC.md "A run", step 3).
             if (tried) {
-                val whys = lasting.map { f -> MoveCore.cannotWhy(f.reason) }.toSet()
-                it.cannot = lasting.size; it.cannotWhy = whys.singleOrNull() ?: ""; it.cannotNames = lasting.take(3).map { f -> f.name.ifEmpty { f.source.substringAfterLast('/') } }
+                val whys = lasting.map { f -> MoveCore.cannotWhy(f.reason) }.toSet() + (if (denied.isNotEmpty()) setOf("denied") else emptySet())
+                it.cannot = denied.size + lasting.size; it.cannotWhy = whys.singleOrNull() ?: ""
+                it.cannotNames = (denied.map { d -> File(d).name.ifEmpty { d } } + lasting.map { f -> f.name.ifEmpty { f.source.substringAfterLast('/') } }).take(3)
             }
         }
         return Turn(code, copied, more = cut && code.isEmpty() && !failed, room = room)
     }
 
-    /** The files that still need a copy, newest first (backup_pick), as the journal wants them. An entry marked damaged is no copy. */
-    private fun pick(s: BackupSettings, idx: JSONObject, dev: String, dest: Dest): List<MoveFile> {
+    /**
+     * The files that still need a copy, newest first (backup_pick), as the journal wants them. An entry marked damaged is
+     * no copy. `denied` gets every folder (a chosen one, or one inside it) that is there but that the phone would not let
+     * the app open, so the turn can say it cannot be backed up instead of finding nothing to copy (SPEC.md "A run", step 3).
+     */
+    private fun pick(s: BackupSettings, idx: JSONObject, dev: String, dest: Dest, denied: MutableList<String>): List<MoveFile> {
         val held = idx.entries().mapTo(HashSet()) { MoveCore.Held(it.stringOrNull("source"), it.longOrNull("size"), it.longOrNull("mtime"), MoveCore.isDamaged(it)) }
         val own = (dest as? FolderDest)?.let { try { File(it.root, MoveCore.ROOT).canonicalPath } catch (e: IOException) { null } }
         val locals = LinkedHashMap<String, MoveCore.Local>()
         fun walk(d: File, depth: Int) {
             if (depth > 64) return
             if (own != null && try { d.canonicalPath == own } catch (e: IOException) { false }) return   // never the destination itself
-            for (name in d.list() ?: return) {
+            val names = d.list()
+            if (names == null) { if (d.isDirectory) denied.add(d.path); return }      // there, but not to be opened: said, not skipped
+            for (name in names) {
                 if (name.startsWith(".")) continue                       // hidden files and folders are never followed or copied
                 val f = File(d, name)
                 val e = FileFolder.entryOf(f) ?: continue                // a link is never followed
@@ -751,7 +766,8 @@ class Backup(
      * When the drive goes away while copies are read back, the rest wait for the next run. It makes way at once for a
      * move the person starts, and when the schedule ends the turn.
      */
-    private fun afterRun(dest: Dest, idx: JSONObject, dev: String, drive: DriveRec, s: BackupSettings, nowS: Long, lastOk: Long, readBack: Boolean, untilMs: Long) {
+    private fun afterRun(dest: Dest, idx: JSONObject, dev: String, drive: DriveRec, s: BackupSettings, nowS: Long, lastOk: Long, readBack: Boolean, untilMs: Long,
+                         readable: Boolean = true) {
         // 1. A few copies are read back: not after Back up now, and at most once in CHECK_EVERY (or the clock went backwards).
         if (readBack && (nowS < s.checkedAt || nowS - s.checkedAt >= MoveCore.CHECK_EVERY)) {
             checkDone = 0; checkTotal = 0
@@ -759,7 +775,7 @@ class Backup(
             // The time of the check itself, not of the run's start: a copy this run made a second later is fresh too.
             val checkS = maxOf(nowS, now() / 1000)
             val found = try {
-                checkCopies(dest, idx, dev, drive, checkS, MoveCore.CHECK_FILES, MoveCore.CHECK_BYTES, byItself = true, untilMs = untilMs) { mustYield() }
+                checkCopies(dest, idx, dev, drive, checkS, MoveCore.CHECK_FILES, MoveCore.CHECK_BYTES, byItself = true, untilMs = untilMs, readable = readable) { mustYield() }
             } catch (e: Exception) {
                 CheckFound()
             } finally {
@@ -971,10 +987,11 @@ class Backup(
      * It stops between files, and between the pieces of a file, when `stop` says so or the turn's time is up; a copy it
      * was reading then stays unjudged. When the drive goes away (or another drive answers in its place) it stops and
      * says gone. Its findings are kept only while the backup still has this drive, and checkedAt moves on only when it
-     * went through everything it picked.
+     * went through everything it picked and the index held copies to check (`readable`: the index on the drive could be
+     * read, loadIndex; else copies is -1). A check of nothing is no check, and is not dated.
      */
     private fun checkCopies(dest: Dest, idx: JSONObject, dev: String, drive: DriveRec, nowS: Long, maxFiles: Int, maxBytes: Long, byItself: Boolean,
-                            untilMs: Long, stop: () -> Boolean): CheckFound {
+                            untilMs: Long, readable: Boolean = true, stop: () -> Boolean): CheckFound {
         val devdir = MoveCore.ROOT + "/" + MoveCore.deviceFolder(dev)
         val s = store.load()
         val avoid = driveRoot(dest, drive)
@@ -982,6 +999,7 @@ class Backup(
         val first = HashMap<String, JSONObject>()
         for (e in all) { val r = e.opt("remote"); if (r is String && r !in first) first[r] = e }
         val cands = MoveCore.checkCandidates(all)
+        val copies = if (readable) cands.size else -1
         val sizes = cands.associate { it.id to it.size }
         // Android: a copy an automatic check could not read to its end within a turn is left to the check from the screen.
         val later = if (byItself) s.checkLater.toSet() else emptySet()
@@ -1042,12 +1060,12 @@ class Backup(
             if (it.driveId != drive.id) return@change          // another drive (or none) now: these findings are not its own
             if (damaged > 0 || lost > 0 || complete) {
                 it.damaged = it.damaged + damaged; it.lost = it.lost + lost; it.lostNames = names + it.lostNames
-                if (complete) it.checkedAt = nowS
+                if (complete && copies > 0) it.checkedAt = nowS
             }
             val before = it.checkLater
             if (cut.isNotEmpty() || before.any { r -> r in judged }) it.checkLater = (cut + before.filter { r -> r !in judged }).distinct()
         }
-        return CheckFound(checked, damaged, lost, names, skipped = skipped, complete = complete, gone = gone)
+        return CheckFound(checked, damaged, lost, names, skipped = skipped, complete = complete, gone = gone, copies = copies)
     }
 
     /** Takes the drive for work started from the screen, as Make room now does. Throws when a move or the backup has it. */
@@ -1086,10 +1104,12 @@ class Backup(
             dest.connect()
             if (DriveCheck.readMarker(dest) != drive.id) throw DriveGone()
             val dev = device()
-            idx = readIndex(dest, dev)
-            val f = checkCopies(dest, idx, dev, drive, now() / 1000, maxFiles, maxBytes, byItself = false, untilMs = Long.MAX_VALUE) { takeover || halted }
-            return CheckFound(f.checked, f.damaged, f.lost, f.names, MoveCore.checkText(f.checked.toLong(), (f.damaged + f.lost).toLong(), drive.label, f.skipped.toLong()),
-                skipped = f.skipped, complete = f.complete, gone = f.gone)
+            val (read, readable) = loadIndex(dest, dev)
+            idx = read
+            val f = checkCopies(dest, read, dev, drive, now() / 1000, maxFiles, maxBytes, byItself = false, untilMs = Long.MAX_VALUE, readable = readable) { takeover || halted }
+            return CheckFound(f.checked, f.damaged, f.lost, f.names,
+                MoveCore.checkText(f.checked.toLong(), (f.damaged + f.lost).toLong(), drive.label, f.skipped.toLong(), f.copies.toLong()),
+                skipped = f.skipped, complete = f.complete, gone = f.gone, copies = f.copies)
         } finally {
             remember(idx, drive)
             try { dest.close() } catch (e: Exception) { }
@@ -1326,12 +1346,14 @@ class Backup(
     /**
      * Make room now: removes every original that is safely backed up, each only after its copy on the drive has been
      * read again and found the same. Long: call it from a background thread; status() says "Making room: {done} of {n}".
-     * Throws MoveError when the drive cannot be reached (SignIn: sign in again first), when no drive is chosen, or when
-     * ARK Cleanup is busy with a move, the backup or a check (BUSY, MOVE_BUSY).
+     * Throws MoveError when the drive cannot be reached (SignIn: sign in again first), when no drive is chosen, when
+     * ARK Cleanup is busy with a move, the backup or a check (BUSY, MOVE_BUSY), or while copies a check found damaged
+     * wait for OK (roomDamaged).
      */
     fun makeRoomNow(): RoomResult {
         val s = store.load()
         val drive = drives.get(s.driveId) ?: throw MoveError("choose a drive first")
+        if (s.damaged > 0 || s.lost > 0) throw MoveError(roomDamaged(drive.label))     // SPEC.md "Not while copies are damaged"
         hold()          // busy: "ARK Cleanup is busy with the backup; try again in a moment" (SPEC.md's wording)
         val dest = makeDest(drive)
         var idx: JSONObject? = null
@@ -1360,6 +1382,11 @@ class Backup(
         const val BUSY = "ARK Cleanup is busy with the backup; try again in a moment"
         /** The same while a move started by hand has the drive. */
         const val MOVE_BUSY = "ARK Cleanup is busy with another move; try again in a moment"
+        /**
+         * Why Make room removes nothing while copies a check found damaged wait for OK (SPEC.md "Not while copies are
+         * damaged"). The screen says "Could not make room: {this}.".
+         */
+        fun roomDamaged(drive: String): String = "some copies on ${drive.ifEmpty { "the drive" }} are damaged; press OK first"
         /** Where Android mounts its storage volumes: a file below one that is not mounted now cannot be told gone. */
         const val STORAGE = "/storage"
     }

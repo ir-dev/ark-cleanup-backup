@@ -1453,6 +1453,119 @@ public sealed class MoveThirdRoundTests : IDisposable
         Assert.Equal("Could not check the copies on Test drive just now. ARK Cleanup tries again later.", found.Text);
     }
 
+    // ------------------------------------- what the security review of 2026-12-17 found: "safe" when nothing showed it
+
+    [Fact]
+    public async Task A_check_with_no_copies_or_an_index_it_cannot_read_says_so_and_is_not_dated()
+    {
+        await TurnOnAsync();
+        var found = await CheckAsync();                                         // nothing backed up yet: no index on the drive
+        Assert.Equal((0, 0, "ARK Cleanup found no copies on Test drive to check."), (found.Copies, found.Checked, found.Text));
+        Assert.Equal(0L, _store.Backup().CheckedAt);                            // a check of nothing is not dated
+        Assert.True((await Runner().RunAsync(false, null, Ct)).Ran);           // nothing to copy: its own check is not dated either
+        Assert.Equal(0L, _store.Backup().CheckedAt);
+
+        await BackedUpAsync("a.jpg", "b.jpg");
+        long dated = _store.Backup().CheckedAt;                                 // the run's own check, of copies it had
+        Assert.True(dated > 0);
+        Later(31 * Day);
+        const string cannot = "ARK Cleanup could not read the list of copies on Test drive, so nothing was checked.";
+        string index = OnDrive(MoveCore.Index);
+        string[] bad = ["", "{not json", "{\"files\": 3}", "[1, 2]", new string('[', 100_000)];
+        foreach (string b in bad)
+        {
+            File.WriteAllText(index, b);
+            found = await CheckAsync();
+            Assert.Equal((-1, 0, cannot), (found.Copies, found.Checked, found.Text));
+            Assert.Equal(dated, _store.Backup().CheckedAt);
+        }
+        File.WriteAllText(index, "{\"files\": [{\"remote\": \"Pictures/a.jpg\", \"size\": 1}]}");     // no hash: no copy to check
+        found = await CheckAsync();
+        Assert.Equal((0, "ARK Cleanup found no copies on Test drive to check."), (found.Copies, found.Text));
+        Assert.Equal(dated, _store.Backup().CheckedAt);
+    }
+
+    [Fact]
+    public async Task Make_room_removes_nothing_while_copies_are_damaged()
+    {
+        string[] files = await BackedUpAsync("a.jpg", "c.jpg");
+        _store.UpdateBackup(b => b with { Room = "moved" });
+        Spoil("Pictures/c.jpg");
+        Later(31 * Day);
+        Assert.Equal(1, (await CheckAsync()).Damaged);
+        var run = await Runner().RunAsync(true, null, Ct);                     // c is copied again; nothing is removed
+        Assert.Equal((1, 0), (run.Copied, run.Room?.Removed ?? 0));
+        Assert.True(File.Exists(files[0]) && File.Exists(files[1]));
+        string why = "";
+        Assert.Null(await Runner().MakeRoomNowAsync(null, Ct, w => why = w));
+        Assert.Equal("some copies on Test drive are damaged; press OK first", why);
+        var k = Keeper();
+        Assert.True(k.StartRoom());
+        await k.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        Assert.Equal("Could not make room: some copies on Test drive are damaged; press OK first.", k.Status().MadeLine);
+        Assert.True(File.Exists(files[0]) && File.Exists(files[1]));
+
+        k.Acknowledge();                                                        // the person has seen it: Make room goes on
+        Later(MoveCore.AutoEvery);
+        Assert.True((await Runner().RunAsync(true, null, Ct)).Room?.Removed > 0);
+        Assert.False(File.Exists(files[0]) || File.Exists(files[1]));
+    }
+
+    [Fact]
+    public async Task A_folder_this_pc_will_not_open_cannot_be_backed_up()
+    {
+        TestEnv.RequireModes();
+        Local("Pictures/a.jpg", MiB, 1);
+        Local("Videos/clip.mp4", MiB, 2);
+        TestEnv.Deny(_known.Videos);
+        try
+        {
+            await TurnOnAsync();
+            var r = await Runner().RunAsync(false, null, Ct);
+            Assert.Equal((1, 0, 1L), (r.Copied, r.Failed, r.Cannot));
+            var s = _store.Backup();
+            Assert.Equal((1L, "denied"), (s.Cannot, s.CannotWhy));
+            Assert.Equal(["Videos"], s.CannotNames);
+            var st = Keeper().Status();
+            Assert.Equal(("cannot", "1 file cannot be backed up"), (st.Health, st.Headline));
+            Assert.StartsWith("ARK Cleanup is not allowed to read Videos. Everything else is safe. Last backed up today at ", st.Sentence, StringComparison.Ordinal);
+            Later(MoveCore.AutoEvery);
+            r = await Runner().RunAsync(false, null, Ct);                       // nothing new to copy: still said
+            Assert.Equal((0, 1L), (r.Copied, _store.Backup().Cannot));
+        }
+        finally
+        {
+            TestEnv.Allow(_known.Videos);
+        }
+        Later(MoveCore.AutoEvery);
+        Assert.Equal(1, (await Runner().RunAsync(false, null, Ct)).Copied);    // once it may be read, its files are copied
+        Assert.Equal((0L, "safe"), (_store.Backup().Cannot, Keeper().Status().Health));
+    }
+
+    [Fact]
+    public void The_same_place_is_its_address_not_its_name()
+    {
+        var ftp = new DriveRecord { Id = "a", Label = "NAS", Kind = DriveKind.Ftp, Host = "NAS.local", Port = 21, FtpPath = "/usb1/" };
+        Assert.True(DriveService.SamePlace(ftp, ftp with { Id = "b", Label = "renamed", Host = "nas.local", Port = 0, FtpPath = "/usb1", User = "other" }));
+        Assert.True(DriveService.SamePlace(ftp with { FtpPath = "" }, ftp with { FtpPath = "/" }));
+        foreach (var other in new[]
+                 {
+                     ftp with { Host = "nas2.local" }, ftp with { Port = 2121 }, ftp with { FtpPath = "/usb2" },
+                     ftp with { Kind = DriveKind.Folder, Path = "/usb1" },
+                 })
+            Assert.False(DriveService.SamePlace(ftp, other));
+
+        string at = Path.Combine(_base, "share");
+        var share = new DriveRecord { Id = "a", Label = "Share", Kind = DriveKind.Folder, Path = at };
+        Assert.True(DriveService.SamePlace(share, share with { Label = "renamed", Path = at + Path.DirectorySeparatorChar }));
+        Assert.False(DriveService.SamePlace(share, share with { Path = Path.Combine(_base, "other") }));
+        Assert.False(DriveService.SamePlace(share, share with { Kind = DriveKind.Cloud }));
+        // A drive plugged in is found by its marker on whatever letter Windows gives it today (OpenKnownAsync):
+        // another letter is the same drive, not another place.
+        var usb = share with { PluggedIn = true, Path = "E:\\" };
+        Assert.True(DriveService.SamePlace(usb, usb with { Path = "F:\\" }));
+    }
+
     [Fact]
     public async Task Online_only_copies_are_taken_on_the_sync_apps_word()
     {
@@ -1663,6 +1776,8 @@ public sealed class MoveThirdRoundTests : IDisposable
         Assert.False(File.Exists(OnDrive("Pictures/notes (damaged).txt")));
         Assert.Equal(Now, Seconds(EntryOnDrive("Pictures/notes.txt")["damaged"]));
         Assert.Equal(1L, _store.Backup().Damaged);
+        Assert.Null(await Runner().MakeRoomNowAsync(null, Ct));                 // not while copies are damaged…
+        Keeper().Acknowledge();                                                  // …until the person has seen it
         Assert.Equal(1, (await Runner().MakeRoomNowAsync(null, Ct))!.Removed);
         Assert.False(File.Exists(photo));
         Assert.True(File.Exists(notes));                                         // never removed

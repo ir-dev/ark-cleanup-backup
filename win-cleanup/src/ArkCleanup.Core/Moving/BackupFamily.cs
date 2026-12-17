@@ -84,6 +84,8 @@ public sealed record CheckResult
     public bool Complete { get; init; }
     /// <summary>The drive went away while it was read (unplugged, or another drive answered in its place): nothing more was judged.</summary>
     public bool Gone { get; init; }
+    /// <summary>How many copies the index holds (<see cref="MoveCore.CheckCandidates"/>), or -1 when it could not be read. A check with none is not dated.</summary>
+    public int Copies { get; init; }
     /// <summary><see cref="MoveCore.CheckText"/>; "" when the check could not run.</summary>
     public string Text { get; init; } = "";
     /// <summary>"" or why the check could not run, in the words that follow "Could not check your backup: ".</summary>
@@ -123,6 +125,8 @@ internal sealed class CheckOptions
     public IReadOnlyList<AddedFolder> Added { get; init; } = [];
     /// <summary>Windows' path rules for an original's place (<see cref="BackupCheck.MayLookAt"/>): on Windows always; a test on another system can ask for them.</summary>
     public bool WindowsPaths { get; init; } = OperatingSystem.IsWindows();
+    /// <summary>False when the index on the drive was there but could not be read (<see cref="DriveFiles.LoadIndexAsync"/>): the check says so and is not dated.</summary>
+    public bool Readable { get; init; } = true;
 }
 
 /// <summary>
@@ -233,7 +237,8 @@ public static class BackupCheck
     /// looked at (a name no path can hold, or half of a UTF-16 pair) is skipped and stops nothing. The index is rewritten every 20 judged copies
     /// (a failing write throws) and at the end (a failing write is swallowed). What was found is added to backup.json as
     /// soon as the index that says so is on the drive, and at the end; only while backup.json still names this drive,
-    /// and checkedAt moves on only when the check went through everything it picked.
+    /// and checkedAt moves on only when the check went through everything it picked and the index held copies to check
+    /// (<see cref="CheckResult.Copies"/>: a check of nothing is no check).
     /// </summary>
     internal static async Task<CheckResult> RunAsync(CheckOptions c, CancellationToken ct)
     {
@@ -242,7 +247,9 @@ public static class BackupCheck
         var first = new Dictionary<string, DriveIndexEntry>(StringComparer.Ordinal);
         foreach (var e in c.Index.Files)
             if (e is not null) first.TryAdd(e.Remote, e);
-        var pick = MoveCore.CheckPick(MoveCore.CheckCandidates(c.Index.Files.Select(Candidate)), c.NowS * 1000, c.MaxFiles, c.MaxBytes);
+        var candidates = MoveCore.CheckCandidates(c.Index.Files.Select(Candidate));
+        int copies = c.Readable ? candidates.Count : -1;
+        var pick = MoveCore.CheckPick(candidates, c.NowS * 1000, c.MaxFiles, c.MaxBytes);
         c.Progress?.Report(new CheckProgress(0, pick.Count));
 
         string stamp = DriveFiles.IsoOf(c.NowS);
@@ -332,7 +339,7 @@ public static class BackupCheck
             }
         }
         Save(ended: true);
-        return new CheckResult { Checked = judged, Damaged = damaged, Lost = lost, Skipped = skipped, Names = names, Complete = !stopped, Gone = gone };
+        return new CheckResult { Checked = judged, Damaged = damaged, Lost = lost, Skipped = skipped, Names = names, Complete = !stopped, Gone = gone, Copies = copies };
 
         // Counted once: what the index on the drive now says is added to backup.json, the newest three names kept. Only
         // while the backup still has this drive (another drive chosen during a check keeps none of it), and only when
@@ -342,7 +349,7 @@ public static class BackupCheck
             int moreDamaged = damaged - savedDamaged, moreLost = lost - savedLost;
             var newNames = names.Skip(savedLost).ToList();
             (savedDamaged, savedLost) = (damaged, lost);
-            bool complete = ended && !stopped;
+            bool complete = ended && !stopped && copies > 0;
             if (moreDamaged == 0 && moreLost == 0 && !complete) return;
             c.Store.UpdateBackup(b => !string.Equals(b.DriveId, c.DriveId, StringComparison.Ordinal) ? b : b with
             {

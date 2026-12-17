@@ -337,6 +337,74 @@ public class BackupScreenTests
         Assert.Equal(own, File.ReadAllText(marker));
     }
 
+    /// <summary>
+    /// SPEC.md "The backup's id at another place": a copy of the drive's ARK Cleanup folder carries its id. Chosen for
+    /// Bring everything back (or a move), it is refused before anything is written, and the backup keeps its drive;
+    /// chosen for the backup (Change), it takes the drive's place.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task A_drive_that_holds_the_backup_at_another_place_is_taken_only_for_the_backup()
+    {
+        using var s = new Screen();
+        var b = await SetUpAsync(s);
+        var moves = s.Vm.Services.Moves;
+        var sample = Assert.IsType<SampleDriveService>(s.Vm.Services.Drives);
+        string driveId = moves.Backup().DriveId;
+        Copy(Path.Combine(sample.UsbFolder, "ARK Cleanup"), Path.Combine(sample.RouterFolder, "ARK Cleanup"));
+        const string router = "USB_Storage on 192.168.1.1";
+        var before = FilesIn(sample.RouterFolder);
+
+        b.BringBackCommand.Execute(null);
+        var mv = Assert.IsType<MoveViewModel>(s.Vm.Move);
+        await mv.FindCommand.ExecuteAsync(null);
+        await mv.PickCommand.ExecuteAsync(mv.Network.Single(n => n.Label == router));
+        Screen.Pump();
+        Assert.True(mv.IsPick, mv.ProblemText);
+        Assert.Equal((router + " holds your backup", MoveWords.HoldsBackupText(Usb)), (mv.ProblemTitle, mv.ProblemText));
+        Assert.Equal("It has the same ARK Cleanup folder as SAMPLE USB (E:), the drive your backup uses. To use it here, choose it for the backup with Change first.",
+            mv.ProblemText);
+        Assert.Equal(before, FilesIn(sample.RouterFolder));                                // nothing is written on it
+        Assert.Equal([(driveId, sample.UsbFolder)], moves.Drives().Select(d => (d.Id, d.Path)));   // the backup keeps its drive
+        Assert.Equal(driveId, moves.Backup().DriveId);
+        await mv.PickCommand.ExecuteAsync(mv.PluggedIn[0]);                                 // its own drive, at its own place: as before
+        Screen.Pump();
+        Assert.True(mv.IsRestore, mv.ProblemText);
+        await mv.CloseCommand.ExecuteAsync(null);
+
+        // Change: the copy takes the drive's place.
+        b.ChooseDriveCommand.Execute(null);
+        mv = Assert.IsType<MoveViewModel>(s.Vm.Move);
+        Assert.Equal(MovePurpose.Backup, mv.Purpose);
+        await mv.FindCommand.ExecuteAsync(null);
+        await mv.PickCommand.ExecuteAsync(mv.Network.Single(n => n.Label == router));
+        Screen.Pump();
+        Assert.Null(s.Vm.Move);
+        await b.SettleAsync();
+        Assert.Equal(driveId, moves.Backup().DriveId);
+        Assert.Equal([(driveId, sample.RouterFolder)], moves.Drives().Select(d => (d.Id, d.Path)));
+
+        // Now the drive plugged in is the one elsewhere.
+        b.BringBackCommand.Execute(null);
+        mv = Assert.IsType<MoveViewModel>(s.Vm.Move);
+        await mv.PickCommand.ExecuteAsync(mv.PluggedIn[0]);
+        Screen.Pump();
+        Assert.True(mv.IsPick, mv.ProblemText);
+        Assert.Equal((Usb + " holds your backup", MoveWords.HoldsBackupText(router)), (mv.ProblemTitle, mv.ProblemText));
+        Assert.Equal(driveId, moves.Backup().DriveId);
+        await mv.CloseCommand.ExecuteAsync(null);
+
+        static void Copy(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (string f in Directory.EnumerateFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+            foreach (string d in Directory.EnumerateDirectories(from)) Copy(d, Path.Combine(to, Path.GetFileName(d)));
+        }
+
+        static List<(string, long, long)> FilesIn(string dir) =>
+            Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+                .Select(f => (f, File.GetLastWriteTimeUtc(f).Ticks, File.Exists(f) ? new FileInfo(f).Length : -1L)).ToList();
+    }
+
     [AvaloniaFact]
     public async Task Bring_everything_back_lists_the_drive_and_puts_back_what_is_missing()
     {

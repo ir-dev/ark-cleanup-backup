@@ -193,6 +193,7 @@ public sealed class BackupRunner(BackupOptions o)
         string device = o.Drives.DeviceName;
         int copied = 0, failed = 0, gone = 0, waiting = s.Waiting, safe = s.Safe;
         var lasting = new List<(string Why, string Name)>();       // files that cannot be backed up (cannot_why)
+        var denied = new List<string>();                             // chosen folders (or folders in them) Windows will not let the app open
         (long Count, string Why, List<string> Names)? cannot = null;  // set once a run has tried every file it picked
         long bytes = 0;
         string why = "";
@@ -216,7 +217,7 @@ public sealed class BackupRunner(BackupOptions o)
             {
                 // 3. The drive's index; the folders; backup_pick gives the files, newest first.
                 index = await DriveFiles.ReadIndexAsync(conn.Target, device, ct).ConfigureAwait(false);
-                var files = Walk(s.Folders, Skips(drive));
+                var files = Walk(s.Folders, Skips(drive), denied);
                 byId = files.ToDictionary(f => f.Id, StringComparer.Ordinal);
                 pick = MoveCore.BackupPick(files, index.Files.Where(e => e is not null).Select(e => ((string?)e.Source, e.Size, e.Mtime, BackupCheck.IsDamaged(e))),
                     o.Time.GetUtcNow().ToUnixTimeMilliseconds(), s.Kinds);
@@ -253,16 +254,14 @@ public sealed class BackupRunner(BackupOptions o)
             waiting = Math.Max(0, pick.Count - copied - lasting.Count - gone);
             safe = Safe(index);
             done = !stop && why.Length == 0;
-            // Tried every file it picked (nothing stopped it): what cannot be backed up is said from this run.
-            if (pick.Count == 0) cannot = (0, "", []);
-            else if (done)
-            {
-                var whys = lasting.Select(l => l.Why).Distinct(StringComparer.Ordinal).ToList();
-                cannot = (lasting.Count, whys.Count == 1 ? whys[0] : "", lasting.Take(3).Select(l => l.Name).ToList());
-            }
+            // Tried every file it picked (nothing stopped it): what cannot be backed up is said from this run, the
+            // folders it may not open first (SPEC.md "A run" step 3 and 8).
+            if (pick.Count == 0) cannot = CannotOf(denied, []);
+            else if (done) cannot = CannotOf(denied, lasting);
 
-            // 6. Then Make room by itself, when it is on.
-            if (done && s.Room is "age" or "tight" or "moved" && policy.AllowMakeRoom && !policy.ReportOnly)
+            // 6. Then Make room by itself, when it is on. Not while a check's damaged copies wait for OK: the drive
+            //    may be wearing out (SPEC.md "Not while copies are damaged").
+            if (done && s.Room is "age" or "tight" or "moved" && policy.AllowMakeRoom && !policy.ReportOnly && s.Damaged == 0 && s.Lost == 0)
             {
                 var again = await o.Drives.OpenKnownAsync(drive, ct).ConfigureAwait(false);
                 if (again.Connection is { } rc)
@@ -341,15 +340,27 @@ public sealed class BackupRunner(BackupOptions o)
                 };
                 return cannot is { } c ? next with { Cannot = c.Count, CannotWhy = c.Why, CannotNames = c.Names } : next;
             });
-            if (copied > 0 || failed > 0 || bad || lasting.Count > 0)
+            if (copied > 0 || failed > 0 || bad || lasting.Count > 0 || denied.Count > 0)
                 o.Audit?.Invoke(new AuditRecord
                 {
                     Action = "backup-summary", Bytes = bytes, Mode = "keep", Destination = drive?.Label,
                     Outcome = why.Length > 0 ? why : failed > 0 ? "some-failed" : "done",
-                    Reason = $"{copied} backed up, {failed} failed, {lasting.Count} cannot be backed up, {waiting} waiting",
+                    Reason = $"{copied} backed up, {failed} failed, {lasting.Count + denied.Count} cannot be backed up, {waiting} waiting",
                 });
             return new BackupResult { Ran = true, Wait = why, Copied = copied, Failed = failed, Waiting = waiting, Safe = safe, Cannot = saved.Cannot, Room = room };
         }
+    }
+
+    /// <summary>
+    /// The cannot keys of a run that tried every file it picked: the folders Windows would not let the app open (reason
+    /// "denied", named by the folder), then the files that cannot be backed up for a reason of their own.
+    /// </summary>
+    private static (long Count, string Why, List<string> Names) CannotOf(IReadOnlyList<string> denied, IReadOnlyList<(string Why, string Name)> lasting)
+    {
+        var whys = lasting.Select(l => l.Why).Concat(denied.Count > 0 ? ["denied"] : Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToList();
+        var names = denied.Select(d => Path.GetFileName(Path.TrimEndingDirectorySeparator(d)) is { Length: > 0 } n ? n : d)
+            .Concat(lasting.Select(l => l.Name)).Take(3).ToList();
+        return (denied.Count + lasting.Count, whys.Count == 1 ? whys[0] : "", names);
     }
 
     /// <summary>The copies the index holds (SPEC.md "A run" step 8: its entries not marked damaged).</summary>
@@ -377,7 +388,7 @@ public sealed class BackupRunner(BackupOptions o)
             if (res.Connection is not { } conn) return null;
             await using (conn.Target.ConfigureAwait(false))
             {
-                var index = await DriveFiles.ReadIndexAsync(conn.Target, device, ct).ConfigureAwait(false);
+                var (index, readable) = await DriveFiles.LoadIndexAsync(conn.Target, device, ct).ConfigureAwait(false);
                 if (!byHand && (nowS < s.CheckedAt || nowS - s.CheckedAt >= MoveCore.CheckEvery))
                 {
                     CheckResult found;
@@ -387,7 +398,7 @@ public sealed class BackupRunner(BackupOptions o)
                         {
                             Target = conn.Target, Index = index, Device = device, Store = o.Store, DriveId = drive.Id, NowS = nowS, Facts = o.Facts,
                             Progress = progress, Yield = () => Yield(byHand, s, drive), Asked = () => o.AlsoYield?.Invoke() == true || o.Store.IsLocked(MoveStore.MoveLock),
-                            Folders = s.Folders, Skip = Skips(drive), Kinds = s.Kinds, Added = s.Added,
+                            Folders = s.Folders, Skip = Skips(drive), Kinds = s.Kinds, Added = s.Added, Readable = readable,
                         }, ct).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -438,15 +449,15 @@ public sealed class BackupRunner(BackupOptions o)
             await using (conn.Target.ConfigureAwait(false))
             {
                 string device = o.Drives.DeviceName;
-                var index = await DriveFiles.ReadIndexAsync(conn.Target, device, ct).ConfigureAwait(false);
+                var (index, readable) = await DriveFiles.LoadIndexAsync(conn.Target, device, ct).ConfigureAwait(false);
                 Func<bool> asked = () => o.AlsoYield?.Invoke() == true || o.Store.IsLocked(MoveStore.MoveLock);
                 var found = await BackupCheck.RunAsync(new CheckOptions
                 {
                     Target = conn.Target, Index = index, Device = device, Store = o.Store, DriveId = drive.Id, NowS = o.Time.GetUtcNow().ToUnixTimeSeconds(),
                     MaxFiles = maxFiles, MaxBytes = maxBytes, Facts = o.Facts, Progress = progress, Yield = asked, Asked = asked,
-                    Folders = s.Folders, Skip = Skips(drive), Kinds = s.Kinds, Added = s.Added,
+                    Folders = s.Folders, Skip = Skips(drive), Kinds = s.Kinds, Added = s.Added, Readable = readable,
                 }, ct).ConfigureAwait(false);
-                return found with { Text = MoveCore.CheckText(found.Checked, found.Damaged + found.Lost, drive.Label, found.Skipped) };
+                return found with { Text = MoveCore.CheckText(found.Checked, found.Damaged + found.Lost, drive.Label, found.Skipped, found.Copies) };
             }
         }
         catch (Exception ex) when (BackupCheck.AsksSignIn(ex)) { return new CheckResult { Error = MoveWords.ReasonSignIn }; }   // its index could not be read (while a copy is read, it is a drive gone)
@@ -482,7 +493,8 @@ public sealed class BackupRunner(BackupOptions o)
     /// read again and found the same. In the background; it stops between files when a move asks for the drive.
     /// Null when the drive could not be opened, or a backup or a move is at work; then <paramref name="why"/> is told
     /// why, in the words that follow "Could not make room: " (SPEC.md's busy words when a backup or a move has the
-    /// drive), unless it is simply that the drive is not there.
+    /// drive), unless it is simply that the drive is not there. Nothing at all while copies a check found damaged wait
+    /// for OK (SPEC.md "Not while copies are damaged").
     /// </summary>
     public async Task<RoomResult?> MakeRoomNowAsync(IProgress<RoomProgress>? progress, CancellationToken ct, Action<string>? why = null)
     {
@@ -491,6 +503,7 @@ public sealed class BackupRunner(BackupOptions o)
         var drive = s.DriveId.Length == 0 ? null : o.Store.Drive(s.DriveId);
         if (!policy.AllowMakeRoom || !policy.AllowMoveToDrive || policy.ReportOnly) return null;
         if (drive is null) { why?.Invoke(MoveWords.ChooseDriveFirst); return null; }
+        if (s.Damaged > 0 || s.Lost > 0) { why?.Invoke(MoveWords.RoomWhileDamaged(drive.Label)); return null; }
         using var held = o.Store.TryLock(MoveStore.BackupLock, tries: 1);
         if (held is null) { why?.Invoke(MoveWords.BusyWithBackup); return null; }
         if (o.Store.IsLocked(MoveStore.MoveLock)) { why?.Invoke(MoveWords.BusyWithMove); return null; }
@@ -647,12 +660,15 @@ public sealed class BackupRunner(BackupOptions o)
     /// <summary>
     /// Every file in the folders. Never followed or copied (SPEC.md): hidden and system files and folders (and names
     /// starting with a dot), links, files a cloud has made online-only, and the destination itself.
+    /// <paramref name="denied"/> gets every folder (a chosen one, or one inside it) that is there but that Windows will
+    /// not let the app open, so the run says it cannot be backed up instead of finding nothing to copy (SPEC.md "A run"
+    /// step 3). A folder that is not there is left out.
     /// </summary>
-    internal List<BackupFile> Walk(IEnumerable<string> folders, IReadOnlyList<string> skip)
+    internal List<BackupFile> Walk(IEnumerable<string> folders, IReadOnlyList<string> skip, List<string>? denied = null)
     {
         var list = new List<BackupFile>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false, ReturnSpecialDirectories = false };
+        var options = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0, RecurseSubdirectories = false, ReturnSpecialDirectories = false };
         var stack = new Stack<string>();
         foreach (string f in folders.Reverse())
             if (!string.IsNullOrWhiteSpace(f) && Path.IsPathFullyQualified(f)) stack.Push(f);
@@ -662,7 +678,12 @@ public sealed class BackupRunner(BackupOptions o)
             if (!seen.Add(Path.TrimEndingDirectorySeparator(dir)) || skip.Any(x => SafeInside(dir, x))) continue;
             IEnumerable<FileSystemInfo> entries;
             try { entries = new DirectoryInfo(dir).EnumerateFileSystemInfos("*", options).ToList(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException) { continue; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException)
+            {
+                if (Directory.Exists(dir)) denied?.Add(dir);         // there, but not to be opened: it cannot be backed up
+                continue;
+            }
+            catch (IOException) { continue; }
             foreach (var e in entries)
             {
                 FileAttributes a;

@@ -36,6 +36,7 @@ from .dest import (AskCert, AskPlain, CertChanged, CloudDest, DriveGone, FolderD
                    cloud_uploaded)
 from .mover import (CHANGED, GONE, MISMATCH, Mover, _iso_seconds, ensure_readme, file_id, human, json_text, make_dest,
                     moved_record, mtime_ms, new_file, now_iso, read_battery, read_index, read_json, read_marker,
+                    load_index,
                     relative_for, write_json)
 from .util import data_dir, is_placeholder
 
@@ -160,16 +161,41 @@ def read_power() -> Dict:
     return {"battery": battery, "charging": charging if battery is not None else None, "saver": saver}
 
 
-def list_files(folders: List[str], avoid: List[str]) -> Iterator[Tuple[str, os.stat_result]]:
+def damaged_reason(drive: str) -> str:
+    """Why Make room removes nothing while copies a check found damaged wait for OK (SPEC.md "Not while copies are
+    damaged"). The screen says "Could not make room: {this}."."""
+    return "some copies on " + (drive or "the drive") + " are damaged; press OK first"
+
+
+def _cannot(denied: List[str], lasting: List[dict]) -> Dict:
+    """The cannot keys of a run that tried every file it picked: the folders this Mac would not let the app open
+    (reason "denied", named by the folder), then the files that cannot be backed up for a reason of their own."""
+    whys = {M.cannot_why(f.get("reason")) for f in lasting} | ({"denied"} if denied else set())
+    names = [os.path.basename(p.rstrip(os.sep)) or p for p in denied] + \
+            [f.get("name") or os.path.basename(f["source"]) for f in lasting]
+    return {"cannot": len(denied) + len(lasting), "cannotWhy": whys.pop() if len(whys) == 1 else "",
+            "cannotNames": names[:3]}
+
+
+def list_files(folders: List[str], avoid: List[str],
+               denied: Optional[List[str]] = None) -> Iterator[Tuple[str, os.stat_result]]:
     """Every file a backup may copy from these folders. Never followed or copied: hidden files and folders, links,
-    packages macOS treats as one item, files a cloud keeps online-only, and anything inside `avoid` (the drive)."""
+    packages macOS treats as one item, files a cloud keeps online-only, and anything inside `avoid` (the drive).
+
+    denied: gets every folder (a chosen one, or one inside it) that is there but that this Mac would not let the app
+    open, so the run can say it cannot be backed up instead of finding nothing to copy (SPEC.md "A run", step 3)."""
     avoid_real = [os.path.realpath(a).rstrip(os.sep) + os.sep for a in avoid if a]
     seen = set()
+
+    def refused(err: OSError) -> None:
+        if denied is not None and isinstance(err, PermissionError) and err.filename:
+            denied.append(str(err.filename))
+
     for folder in folders:
         top = os.path.abspath(folder)
         if not os.path.isdir(top) or os.path.islink(top):
             continue
-        for root, dirs, names in os.walk(top, followlinks=False):
+        for root, dirs, names in os.walk(top, onerror=refused, followlinks=False):
             real_root = os.path.realpath(root).rstrip(os.sep) + os.sep
             if any(real_root.startswith(a) for a in avoid_real):
                 dirs[:] = []
@@ -667,6 +693,7 @@ class Backup:
         waiting = s["waiting"]
         safe = s["safe"]
         cannot: Dict = {}            # the cannot keys, once a run has tried every file it picked
+        denied: List[str] = []       # chosen folders (or folders in them) this Mac would not let the app open
         try:
             dest, pw = self._open(rec)
             try:
@@ -674,7 +701,7 @@ class Backup:
             finally:
                 dest.close()
             avoid = [rec["path"]] if rec.get("kind") in ("folder", "cloud") else []
-            found = {file_id(p): (p, st) for p, st in list_files(s["folders"], avoid)}
+            found = {file_id(p): (p, st) for p, st in list_files(s["folders"], avoid, denied)}
             cands = [{"id": i, "source": p, "name": os.path.basename(p), "size": st.st_size, "mtime": mtime_ms(st)}
                      for i, (p, st) in found.items()]
             pick = M.backup_pick(cands, index["files"], now * 1000, s["kinds"])
@@ -682,7 +709,7 @@ class Backup:
                               relative=self.relative_in_backup(found[i][0], s)) for i in pick]
             waiting = len(files)
             if not files:
-                cannot = {"cannot": 0, "cannotWhy": "", "cannotNames": []}
+                cannot = _cannot(denied, [])
             else:
                 may = None if force else (lambda: M.auto_may_run(self.conditions(rec)))
                 self.mover.keep_awake = bool(self.power().get("charging"))
@@ -709,13 +736,12 @@ class Backup:
                     wait = "wait_drive"
                 waiting = max(0, len(files) - copied - len(lasting) - gone)
                 if job.get("status") == "done" and not wait:
-                    whys = {M.cannot_why(f.get("reason")) for f in lasting}
-                    cannot = {"cannot": len(lasting), "cannotWhy": whys.pop() if len(whys) == 1 else "",
-                              "cannotNames": [f.get("name") or os.path.basename(f["source"]) for f in lasting][:3]}
+                    cannot = _cannot(denied, lasting)
             final = self.mover._index if (files and self.mover._index) else index
             safe = sum(1 for e in final["files"] if not M.is_damaged(e))
             self._remember_kept(rec, self._kept(final, s, rec))
-            if not wait and s["room"] != "never":
+            # Not while a check's damaged copies wait for OK: the drive may be wearing out (SPEC.md "Make room").
+            if not wait and s["room"] != "never" and not (s["damaged"] or s["lost"]):
                 may = None if force else (lambda: M.auto_may_run(self.conditions(rec)) == "")
                 room = self.make_room(rule=s["room"], may_run=may).get("bytes", 0)
             if not wait:
@@ -917,13 +943,13 @@ class Backup:
         try:
             try:
                 dest, _pw = self._open(rec)
-                index = read_index(dest, self.device)
+                index, readable = load_index(dest, self.device)
             except Exception:           # never the run's problem
                 return None
             if check and (now < s["checkedAt"] or now - s["checkedAt"] >= M.CHECK_EVERY):
                 self.checking = {"running": True, "done": 0, "count": 0}     # the screen says "Checking your backup"
                 try:
-                    found = self._check(dest, rec, index, now, M.CHECK_FILES, M.CHECK_BYTES, may_run)
+                    found = self._check(dest, rec, index, now, M.CHECK_FILES, M.CHECK_BYTES, may_run, readable)
                 except Exception:
                     found = {"gone": False}
                 finally:
@@ -1058,7 +1084,7 @@ class Backup:
             pass
 
     def _check(self, dest, rec: dict, index: dict, now: int, max_files: int, max_bytes: int,
-               may_run: Optional[Callable[[], bool]] = None) -> Dict:
+               may_run: Optional[Callable[[], bool]] = None, readable: bool = True) -> Dict:
         """Read copies back from the drive, those left alone longest first (movecore.check_candidates and
         check_pick), and compare each with what the index recorded (SPEC.md "Check my backup").
 
@@ -1072,8 +1098,10 @@ class Backup:
 
         It stops between files when the conditions no longer hold (may_run), and within a file when a move asks for
         the drive or the app quits. Its findings are kept only while the backup still has this drive, and checkedAt
-        moves on only when it went through everything it picked. Returns {"checked", "damaged", "lost", "skipped",
-        "names", "complete", "gone"}; gone: the drive went away while it was read."""
+        moves on only when it went through everything it picked, and the index held copies to check (readable: the
+        index on the drive could be read, load_index). Returns {"checked", "damaged", "lost", "skipped", "names",
+        "complete", "gone", "copies"}; gone: the drive went away while it was read; copies: how many copies the index
+        holds (check_candidates), -1 when it could not be read."""
         devdir = M.ROOT + "/" + M.device_folder(self.device)
         s = self.settings()
         avoid = [rec["path"]] if rec.get("kind") in ("folder", "cloud") else []
@@ -1082,9 +1110,10 @@ class Backup:
             r = e.get("remote")
             if isinstance(r, str) and r not in first:
                 first[r] = e
-        pick = M.check_pick(M.check_candidates(index["files"]), now * 1000, max_files, max_bytes)
+        cands = M.check_candidates(index["files"])
+        pick = M.check_pick(cands, now * 1000, max_files, max_bytes)
         out: Dict = {"checked": 0, "damaged": 0, "lost": 0, "skipped": 0, "names": [], "complete": False,
-                     "gone": False}
+                     "gone": False, "copies": len(cands) if readable else -1}
         self.checking = dict(self.checking, done=0, count=len(pick))
         stamp, dirty, stopped = iso_of(now), 0, False
         for remote in pick:
@@ -1141,7 +1170,7 @@ class Backup:
         if now_s["driveId"] == rec["id"] and (out["damaged"] or out["lost"] or out["complete"]):
             changes = {"damaged": now_s["damaged"] + out["damaged"], "lost": now_s["lost"] + out["lost"],
                        "lostNames": (out["names"] + now_s["lostNames"])[:3]}
-            if out["complete"]:
+            if out["complete"] and out["copies"] > 0:        # a check of nothing is no check: not dated
                 changes["checkedAt"] = now
             self._save(**changes)
         return out
@@ -1159,13 +1188,14 @@ class Backup:
         try:
             dest, _pw = self._open(rec)
             try:
-                out = self._check(dest, rec, read_index(dest, self.device), int(self.clock()), max_files, max_bytes)
+                index, readable = load_index(dest, self.device)
+                out = self._check(dest, rec, index, int(self.clock()), max_files, max_bytes, readable=readable)
             finally:
                 dest.close()
         finally:
             work.release()
         out["text"] = M.check_text(out["checked"], out["damaged"] + out["lost"], rec.get("label") or "",
-                                   out["skipped"])
+                                   out["skipped"], out["copies"])
         return out
 
     def start_check(self) -> Dict:
@@ -1283,11 +1313,14 @@ class Backup:
 
         Just before each removal the copy is read back and compared with the original (_same_copy). One that is gone
         or differs keeps its original, and loses its index entry so the next run copies it again. It stops between
-        files when a move asks for the drive, the app quits, or may_run says the conditions no longer hold."""
+        files when a move asks for the drive, the app quits, or may_run says the conditions no longer hold.
+        Nothing at all while copies a check found damaged wait for OK (SPEC.md "Not while copies are damaged")."""
         s = self.settings()
         rec = self._drive(s["driveId"])
         if rec is None:
             raise MoveError("choose a drive first")
+        if s["damaged"] or s["lost"]:
+            raise MoveError(damaged_reason(rec.get("label") or ""))
         work = self.mover.work
         if not work.acquire():
             raise MoveError("ARK Cleanup is busy with another move; try again in a moment")

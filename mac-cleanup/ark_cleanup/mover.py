@@ -26,12 +26,12 @@ import uuid
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from . import movecore as M
 from .actions import ActionError, assert_deletable
-from .dest import (AskCert, AskPlain, CertChanged, CloudDest, DriveFull, DriveGone, FolderDest, FtpDest, MoveError,
-                   NotHome, NotTheDrive, Refused, SignIn, cloud_release, cloud_uploaded)
+from .dest import (AskCert, AskPlain, CertChanged, CloudDest, DriveFull, DriveGone, FolderDest, FtpDest, HoldsBackup,
+                   MoveError, NotHome, NotTheDrive, Refused, SignIn, cloud_release, cloud_uploaded)
 from .util import alloc_size, data_dir, is_placeholder
 
 PROBE_BYTES = 32 * 1024 * 1024
@@ -435,17 +435,56 @@ def probe(dest) -> Dict:
     return {"writeBps": n / write_s, "readBps": (m / read_s) if m else 0.0, "perFileS": per_file, "measured": now_iso()}
 
 
-def check_drive(dest, device: str, measure: bool = True, expect: Optional[str] = None, label: str = "") -> Dict:
+def same_place(a: dict, b: dict) -> bool:
+    """Do two drive records name the same place (SPEC.md "The backup's id at another place")? The same kind and, for
+    FTP, the same host (letter case aside), port and folder; for a drive, a shared folder or a cloud folder on this
+    Mac, the same path."""
+    def num(v, default: int) -> int:
+        try:
+            return int(v or default)
+        except (TypeError, ValueError):
+            return -1
+
+    kind = a.get("kind") or "folder"
+    if kind != (b.get("kind") or "folder"):
+        return False
+    if kind == "ftp":
+        return (str(a.get("host") or "").lower() == str(b.get("host") or "").lower()
+                and num(a.get("port"), 21) == num(b.get("port"), 21)
+                and (str(a.get("base") or "/").rstrip("/") or "/") == (str(b.get("base") or "/").rstrip("/") or "/"))
+    return os.path.normpath(str(a.get("path") or "")) == os.path.normpath(str(b.get("path") or ""))
+
+
+def holds_backup(rec: dict, purpose: str, backup_id: str, drives: "Drives") -> Callable[[str], None]:
+    """check_drive's vet for a drive chosen for `purpose` ("move", "backup" or "restore"): a drive that carries the
+    backup drive's id at another place than the remembered one is refused with HoldsBackup, unless it was chosen for
+    the backup itself (setting it up or Change, which may move the backup to a copy of its folder: SPEC.md "The
+    backup's id at another place")."""
+    def vet(found: str) -> None:
+        if purpose == "backup" or not backup_id or found != backup_id:
+            return
+        known = drives.get(found)
+        if known is not None and not same_place(known, rec):
+            raise HoldsBackup(str(known.get("label") or ""))
+    return vet
+
+
+def check_drive(dest, device: str, measure: bool = True, expect: Optional[str] = None, label: str = "",
+                vet: Optional[Callable[[str], None]] = None) -> Dict:
     """Connect, make sure ARK Cleanup's folders and the marker are there, and measure the drive.
 
     expect: signing in again to the backup's drive (SPEC.md "Signing in again proves the drive"). Its marker must be
     that id: another one, or none, raises NotTheDrive (label: the drive's name, for the words) before anything is
-    written, so no marker is ever made on whatever answered at the drive's address."""
+    written, so no marker is ever made on whatever answered at the drive's address. vet: called with the marker's id
+    when the drive has one, before anything is written (holds_backup); it raises to refuse the drive."""
     dest.connect()
-    if expect is not None and read_marker(dest) != expect:
+    found = read_marker(dest)
+    if expect is not None and found != expect:
         raise NotTheDrive(label)
+    if found and vet is not None:
+        vet(found)
     dest.makedirs(M.ROOT)
-    mid = read_marker(dest)
+    mid = found or read_marker(dest)
     if not mid:
         mid = str(uuid.uuid4())
         dest.write_text(M.ROOT + "/" + M.MARKER, json.dumps({"app": "ARK Cleanup", "v": 1, "id": mid, "created": now_iso()}))
@@ -541,15 +580,31 @@ class _Stop(Exception):
 
 def read_index(dest, device: str) -> dict:
     """The device's index on the drive, or a new empty one. Entries and keys this version does not know are kept."""
+    return load_index(dest, device)[0]
+
+
+def load_index(dest, device: str) -> Tuple[dict, bool]:
+    """read_index, and whether the index could be read: False when something is there that is not an index (not
+    JSON, or not an object with a "files" list; an empty file too) or that the drive would not let be read. Nothing
+    there at all is no index yet, and reads as True (SPEC.md "Check my backup", what it says)."""
     rel = M.ROOT + "/" + M.device_folder(device) + "/" + M.INDEX
+    text = dest.read_text(rel)
     try:
-        index = json.loads(dest.read_text(rel) or "null")
-    except ValueError:
+        index = json.loads(text or "null")
+    except (ValueError, RecursionError):
         index = None
+    readable = True
     if not isinstance(index, dict) or not isinstance(index.get("files"), list):
+        if text is not None:
+            readable = False
+        else:
+            try:
+                readable = dest.size(rel) < 0       # read_text gives None for nothing there and for a refused read
+            except (MoveError, OSError):
+                readable = False
         index = {"app": "ARK Cleanup", "v": 1, "device": device, "files": []}
     index["files"] = [e for e in index["files"] if isinstance(e, dict)]
-    return index
+    return index, readable
 
 
 def moved_record(f: dict, drive: dict, moved_at: str) -> dict:
@@ -673,13 +728,14 @@ class Mover:
                 return
 
     # -- planning and starting
-    def plan(self, items, rec: dict, password: Optional[str], device: str) -> Dict:
-        """Check the drive and work out what goes, with room and time. Nothing is moved yet."""
+    def plan(self, items, rec: dict, password: Optional[str], device: str,
+             vet: Optional[Callable[[str], None]] = None) -> Dict:
+        """Check the drive and work out what goes, with room and time. Nothing is moved yet. vet: as check_drive's."""
         if self.busy() and not (self.job and self.job.get("status") in ("done", "stopped", "failed")):
             raise MoveError("a move is already running")
         dest = make_dest(rec, password)
         try:
-            info = check_drive(dest, device)
+            info = check_drive(dest, device, vet=vet)
         finally:
             dest.close()
         rec = remembered(rec, info, dest)

@@ -469,6 +469,17 @@ public sealed partial class MoveViewModel : ObservableObject
         var time = _main.Services.Time;
         try
         {
+            // A move or Bring everything back: a drive that holds the backup drive's id at another place is refused
+            // before anything is written there (SPEC.md "The backup's id at another place"). Only the backup's own
+            // choice (setting it up, Change) may take the backup to such a drive.
+            if (_purpose != MovePurpose.Backup && await DriveService.HoldsBackupAsync(c, _main.Services.Moves, _cancel.Token) is { } known)
+            {
+                ProblemTitle = MoveWords.HoldsBackupTitle(c.Choice.Label);
+                ProblemText = MoveWords.HoldsBackupText(known.Label);
+                await CloseConnectionAsync();
+                Step = MoveStep.Pick;
+                return;
+            }
             var marker = _expect is { Length: > 0 } want && c.Choice.RecordId == want
                 ? await DriveFiles.ExpectMarkerAsync(t, want, _cancel.Token)
                 : await DriveFiles.EnsureMarkerAsync(t, time, _cancel.Token);

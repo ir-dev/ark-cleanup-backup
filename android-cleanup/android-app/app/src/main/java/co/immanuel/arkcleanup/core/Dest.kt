@@ -49,6 +49,15 @@ class NotHome(val address: String) : MoveError("ARK Cleanup only looks for drive
 class NotThisDrive(drive: String) : MoveError(
     "This is not ${drive.ifEmpty { "your drive" }}. Another drive answers at its address. ARK Cleanup backs up only to the drive it " +
         "was set up with. If you replaced ${drive.ifEmpty { "the drive" }}, choose the new one with Change.")
+/**
+ * A drive chosen for a move or for Bring everything back carries the backup drive's id but is at another place: a copy
+ * of its ARK Cleanup folder, or the same drive at another address (SPEC.md "The backup's id at another place"). Nothing
+ * was written there, nothing is remembered, and the backup keeps its drive and its password. The words are the title
+ * and the sentence under it, as one note.
+ */
+class HoldsBackup(drive: String, backup: String) : MoveError(
+    "${drive.ifEmpty { "This drive" }} holds your backup. It has the same ARK Cleanup folder as ${backup.ifEmpty { "the drive" }}, the " +
+        "drive your backup uses. To use it here, choose it for the backup with Change first.")
 /** A server beyond home that does not encrypt, and the person has not agreed to that yet (SPEC.md "Servers beyond home"). Nothing was sent to it. */
 class AskPlain(val address: String) : MoveError("this server does not encrypt")
 /** A server beyond home whose certificate could not be checked, and the person has not accepted it yet. No user name or password was sent. */

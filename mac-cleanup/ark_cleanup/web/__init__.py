@@ -26,7 +26,7 @@ from .. import rules as R
 from ..actions import ActionError, choose_folder, empty_trash, reveal, run_command
 from ..backup import Backup, default_target, usual_folders
 from ..dest import FtpDest, MoveError, at_home, make_ftp_folder, use_ftp_folder
-from ..mover import Mover, check_drive, make_dest, remembered
+from ..mover import Mover, check_drive, holds_backup, make_dest, remembered
 from ..friendly import PLAIN, TIER_CARDS, decorate
 from ..scanner import Scanner
 from ..server import App, free_port
@@ -433,9 +433,12 @@ def create_app(scanner: Scanner, token: str = None, lifecycle=None, drive_ok: Op
     def drives_check():
         """Check a drive and remember it, without planning a move: for Back up by itself and Bring everything back.
         "expect" (the backup's answer Sign in): the drive must hold that marker, else NotTheDrive and nothing is
-        written or remembered (SPEC.md "Signing in again proves the drive")."""
+        written or remembered (SPEC.md "Signing in again proves the drive"). "for": "backup" when the drive is being
+        chosen for the backup; anything else (Bring everything back) refuses a drive that holds the backup drive's
+        id at another place, with HoldsBackup (SPEC.md "The backup's id at another place")."""
         b = body()
         rec = drive_from(b)
+        purpose = "backup" if b.get("for") == "backup" else "restore"
         expect = b.get("expect")
         expect = expect if isinstance(expect, str) and expect else None
         password = b.get("password")
@@ -443,7 +446,8 @@ def create_app(scanner: Scanner, token: str = None, lifecycle=None, drive_ok: Op
             password = _ftp_password(rec)
         dest = make_dest(rec, password)
         try:
-            info = check_drive(dest, device, measure=False, expect=expect, label=str(rec.get("label") or ""))
+            info = check_drive(dest, device, measure=False, expect=expect, label=str(rec.get("label") or ""),
+                               vet=holds_backup(rec, purpose, bk.settings()["driveId"], mv.drives))
         finally:
             dest.close()
         return jsonify({"drive": mv.drives.remember(remembered(rec, info, dest))})
@@ -541,7 +545,8 @@ def create_app(scanner: Scanner, token: str = None, lifecycle=None, drive_ok: Op
         password = b.get("password")
         if password is None:
             password = _ftp_password(rec)
-        return jsonify(mv.plan(items, rec, password, device))
+        return jsonify(mv.plan(items, rec, password, device,
+                               vet=holds_backup(rec, "move", bk.settings()["driveId"], mv.drives)))
 
     @flask_app.post("/api/move/start")
     def move_start():

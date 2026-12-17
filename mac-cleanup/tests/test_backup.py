@@ -1779,6 +1779,86 @@ class Family(BackupBase):
                          ("working", "Checking your backup", "Checking: 0 of 1"))
         self.assertFalse(b.status()["checking"]["running"])
 
+    # -- what the security review of 2026-12-17 found: answers that said "safe" when nothing showed it
+
+    def test_a_check_with_no_copies_or_an_index_it_cannot_read_says_so_and_is_not_dated(self):
+        b = self.backup()
+        out = b.check_now()                                             # nothing backed up yet: no index on the drive
+        self.assertEqual((out["copies"], out["checked"], out["text"]),
+                         (0, 0, "ARK Cleanup found no copies on Test drive to check."))
+        self.assertEqual(b.settings()["checkedAt"], 0, "a check of nothing is not dated")
+        self.assertTrue(b.run()["ran"])                                 # nothing to copy: its own check is not dated either
+        self.assertEqual(b.settings()["checkedAt"], 0)
+
+        self.skew += M.AUTO_EVERY
+        b, _files = self.backed_up(["a.jpg", "b.jpg"])
+        index = self.drive / M.ROOT / "Test Mac" / M.INDEX
+        cannot = "ARK Cleanup could not read the list of copies on Test drive, so nothing was checked."
+        dated = b.settings()["checkedAt"]                               # the run's own check, of copies it had
+        self.skew += 31 * DAY
+        for bad in (b"", b"{not json", b'{"files": 3}', b"[1, 2]", b"[" * 100000):
+            index.write_bytes(bad)
+            out = b.check_now()
+            self.assertEqual((out["copies"], out["checked"], out["text"]), (-1, 0, cannot), bad[:20])
+            self.assertEqual(b.settings()["checkedAt"], dated, bad[:20])
+        elsewhere = self.drive / "elsewhere.json"
+        elsewhere.write_text(json.dumps({"files": []}))
+        index.unlink()
+        index.symlink_to(elsewhere)                                    # a link is never read through: no index read
+        self.assertEqual(b.check_now()["copies"], -1)
+        index.unlink()
+        index.write_text(json.dumps({"files": [{"remote": "Pictures/a.jpg", "size": 1}]}))   # no hash: no copy to check
+        out = b.check_now()
+        self.assertEqual((out["copies"], out["text"]), (0, "ARK Cleanup found no copies on Test drive to check."))
+
+    def test_make_room_removes_nothing_while_copies_are_damaged(self):
+        b, (a, c) = self.backed_up(["a.jpg", "c.jpg"])
+        b._save(room="moved")
+        self.spoil("Pictures/c.jpg")
+        self.skew += 31 * DAY
+        self.assertEqual(b.check_now()["damaged"], 1)
+        out = b.run(force=True)                                         # c is copied again; nothing is removed
+        self.assertEqual((out["copied"], out["room"]), (1, 0))
+        self.assertTrue(a.is_file() and c.is_file())
+        with self.assertRaises(Bmod.MoveError) as e:
+            b.make_room(everything=True)
+        self.assertEqual(e.exception.reason, "some copies on Test drive are damaged; press OK first")
+        b.start_room()
+        self.assertEqual(b.wait_room(30), {"removed": 0, "bytes": 0,
+                                           "error": "some copies on Test drive are damaged; press OK first"})
+        self.assertTrue(a.is_file() and c.is_file())
+
+        b.configure({"ack": True})                                      # the person has seen it: Make room goes on
+        self.skew += M.AUTO_EVERY
+        self.assertGreater(b.run(force=True)["room"], 0)
+        self.assertFalse(a.exists() or c.exists())
+
+    def test_a_folder_this_mac_will_not_open_cannot_be_backed_up(self):
+        self.make_file("Pictures/a.jpg", MB, 1)
+        locked = self.home / "Movies"
+        self.make_file("Movies/clip.mov", MB, 2)
+        os.chmod(locked, 0)
+        try:
+            if os.access(locked, os.R_OK):
+                self.skipTest("this account reads every folder")
+            b = self.backup()
+            out = b.run()
+            self.assertEqual((out["copied"], out["failed"], out["cannot"]), (1, 0, 1))
+            s = b.settings()
+            self.assertEqual((s["cannot"], s["cannotWhy"], s["cannotNames"]), (1, "denied", ["Movies"]))
+            st = b.status()
+            self.assertEqual((st["health"], st["headline"]), ("cannot", "1 file cannot be backed up"))
+            self.assertTrue(st["sentence"].startswith("ARK Cleanup is not allowed to read Movies. Everything else is "
+                                                      "safe. Last backed up today at "), st["sentence"])
+            self.skew += M.AUTO_EVERY
+            out = b.run()                                               # nothing new to copy: still said
+            self.assertEqual((out["copied"], b.settings()["cannot"]), (0, 1))
+        finally:
+            os.chmod(locked, 0o755)
+        self.skew += M.AUTO_EVERY
+        self.assertEqual(b.run()["copied"], 1, "once it may be read, its files are copied")
+        self.assertEqual((b.settings()["cannot"], b.status()["health"]), (0, "safe"))
+
 
 class SaidWhen(unittest.TestCase):
     def test_today_yesterday_and_a_date(self):

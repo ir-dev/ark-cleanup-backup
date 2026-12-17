@@ -352,7 +352,8 @@ class MoveFlow(
                     if (d != d0) runner.setPassword(d, pw)
                     withContext(Dispatchers.Main) { lines = listOfNotNull("Found ${d.label}", if (d.network) "Signed in" else null) }
                     runner.mover.plan(reqs.map { Picked(it.id, it.tier, it.folder, it.entry) }, d, device,
-                        { f, e -> f.file(e)?.path ?: f.uri(e) }, { src, shown -> runner.discovery.relative(src, shown, state.storage) })
+                        { f, e -> f.file(e)?.path ?: f.uri(e) }, { src, shown -> runner.discovery.relative(src, shown, state.storage) },
+                        vet = runner.holdsBackup(d, "move"))       // a copy of the backup's drive is not for a move (SPEC.md)
                 } finally { if (d0.network) runner.discovery.holdProcessOnWifi(false) }
             }
             runner.keepPassword(d0, p.drive, pw, remember || (p.drive.id.isNotEmpty() && runner.secrets.has(p.drive.id) && password.isEmpty()))
@@ -374,7 +375,9 @@ class MoveFlow(
         lines = emptyList()
         work("Checking your drive…", onError = { if (it is SignIn && d0.network) step = "signin" }) {
             val pw = runner.password(d0)
-            val (d, free) = withContext(Dispatchers.IO) { runner.checkDrive(d0, expect?.takeIf { it.isNotEmpty() && it == d0.id }) }
+            // Bring everything back from a drive that carries the backup's id at another place is refused (HoldsBackup)
+            // before anything is written or remembered, and before its password is kept: the backup keeps its drive.
+            val (d, free) = withContext(Dispatchers.IO) { runner.checkDrive(d0, expect?.takeIf { it.isNotEmpty() && it == d0.id }, runner.holdsBackup(d0, purpose)) }
             runner.keepPassword(d0, d, pw, remember || (runner.secrets.has(d.id) && password.isEmpty()))
             drive = d
             lines = listOfNotNull("Found ${d.label}", if (d.network) "Signed in" else null, if (free >= 0) human(free) + " free" else null)

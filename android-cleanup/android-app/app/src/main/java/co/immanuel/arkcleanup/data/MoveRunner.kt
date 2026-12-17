@@ -46,6 +46,7 @@ import co.immanuel.arkcleanup.core.MoveError
 import co.immanuel.arkcleanup.core.RoomResult
 import co.immanuel.arkcleanup.core.Dest
 import co.immanuel.arkcleanup.core.Turn
+import co.immanuel.arkcleanup.core.DriveCheck
 import co.immanuel.arkcleanup.core.DriveRec
 import co.immanuel.arkcleanup.core.FolderDest
 import co.immanuel.arkcleanup.core.MoveState
@@ -173,11 +174,12 @@ class MoveRunner(private val app: ArkCleanupApp) : BackupHands {
      * A drive chosen for the backup or for Bring everything back (ui/MoveSheet.kt): the check alone (Mover.checkDrive:
      * the marker, this phone's folder, the Read me), tied to the Wi-Fi for a drive at home as a move's check is. It
      * answers the drive as it is now remembered, and its free room (-1: not known). Long: never on the main thread.
+     * `vet`: [holdsBackup] for a drive chosen for anything but the backup.
      */
-    fun checkDrive(rec: DriveRec, expect: String? = null): Pair<DriveRec, Long> {
+    fun checkDrive(rec: DriveRec, expect: String? = null, vet: ((String) -> Unit)? = null): Pair<DriveRec, Long> {
         if (rec.home && discovery.wifi() == null) throw MoveError("connect to your home Wi-Fi first")
         if (rec.home) discovery.holdProcessOnWifi(true)
-        try { return mover.checkDrive(rec, discovery.deviceName(), expect) }
+        try { return mover.checkDrive(rec, discovery.deviceName(), expect, vet) }
         finally { if (rec.home && !mover.isRunning && !backup.isRunning) discovery.holdProcessOnWifi(false) }
     }
 
@@ -202,6 +204,14 @@ class MoveRunner(private val app: ArkCleanupApp) : BackupHands {
         if (home) discovery.holdProcessOnWifi(true)
         try { return backup.makeRoomNow() } finally { if (home && !mover.isRunning && !backup.isRunning) discovery.holdProcessOnWifi(false) }
     }
+
+    /**
+     * The check's vet for a drive chosen for `purpose` ("move", "backup", "restore"): one that carries the backup drive's
+     * id at another place is refused before anything is written there, unless it is chosen for the backup itself
+     * (SPEC.md "The backup's id at another place"; DriveCheck.holdsBackup).
+     */
+    fun holdsBackup(rec: DriveRec, purpose: String): (String) -> Unit =
+        DriveCheck.holdsBackup(rec, purpose, backup.store.load().driveId, mover.drives)
 
     // -- drives and passwords
     fun keyOf(rec: DriveRec): String = rec.id.ifEmpty { rec.kind + "://" + rec.user + "@" + rec.host + ":" + rec.port + "/" + rec.share + rec.base }

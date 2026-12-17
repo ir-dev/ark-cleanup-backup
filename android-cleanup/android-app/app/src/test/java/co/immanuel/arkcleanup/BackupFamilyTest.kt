@@ -8,6 +8,7 @@ import co.immanuel.arkcleanup.core.DriveRec
 import co.immanuel.arkcleanup.core.Drives
 import co.immanuel.arkcleanup.core.FileSources
 import co.immanuel.arkcleanup.core.FolderDest
+import co.immanuel.arkcleanup.core.HoldsBackup
 import co.immanuel.arkcleanup.core.MoveCore
 import co.immanuel.arkcleanup.core.MoveError
 import co.immanuel.arkcleanup.core.MovedList
@@ -1186,6 +1187,132 @@ class BackupFamilyTest {
         clock += 6 * day
         assertFalse(b.status().needsPerson)
         assertNull(b.reminderDue())
+    }
+
+    // ---------------------------------------------------------------- what the security review of 2026-12-17 found
+
+    @Test fun `a drive that holds the backup at another place is taken only for the backup`() {
+        // SPEC.md "The backup's id at another place": a copy of the drive's ARK Cleanup folder carries its id. Chosen for
+        // Bring everything back or a move, it is refused before anything is written, and the backup keeps its drive (and
+        // so its password, kept under that drive's id); chosen for the backup (Change), it takes the drive's place.
+        val m = Mover(state, FileSources, { FolderDest(File(it.path)) })
+        val b = backup()
+        val rec = m.drives.get(driveId)!!
+        val bigger = tmp.newFolder("bigger")
+        root().copyRecursively(File(bigger, MoveCore.ROOT))
+        val copy = DriveRec(kind = "folder", label = "Big Disk", path = bigger.path)
+        fun vet(r: DriveRec, purpose: String) = DriveCheck.holdsBackup(r, purpose, b.store.load().driveId, m.drives)
+        fun onDrive() = bigger.walkTopDown().map { it.relativeTo(bigger).path to it.lastModified() }.toList()
+        fun known() = m.drives.all().map { it.id to it.path }
+        val words = "Big Disk holds your backup. It has the same ARK Cleanup folder as Test drive, the drive your backup uses. To use it " +
+            "here, choose it for the backup with Change first."
+        val before = onDrive()
+        for (purpose in listOf("restore", "move")) {
+            try { m.checkDrive(copy, device, vet = vet(copy, purpose)); fail(purpose) } catch (e: HoldsBackup) { assertEquals(words, e.reason) }
+            assertEquals(purpose, before, onDrive())                                   // nothing written, the Read me included
+            assertEquals(purpose, listOf(driveId to drive.path), known())              // nothing remembered: the backup keeps its drive
+        }
+        try {
+            m.plan(emptyList(), copy, device, { _, _ -> null }, { src, _ -> src }, vet = vet(copy, "move")); fail("a move to it")
+        } catch (e: HoldsBackup) { }
+        assertEquals(before, onDrive())
+        assertEquals(listOf(driveId to drive.path), known())
+        assertEquals("the backup's own drive, at its own place, is used as before", driveId, m.checkDrive(rec, device, vet = vet(rec, "restore")).first.id)
+
+        assertEquals(driveId, m.checkDrive(copy, device, vet = vet(copy, "backup")).first.id)   // Change: the bigger drive takes over
+        assertEquals(listOf(driveId to bigger.path), known())
+        try { m.checkDrive(rec, device, vet = vet(rec, "restore")); fail("now the old one is elsewhere") } catch (e: HoldsBackup) {
+            assertTrue(e.reason, "same ARK Cleanup folder as Big Disk," in e.reason)
+        }
+        b.store.change { it.driveId = "" }                                             // no backup: a copy is remembered as before
+        m.checkDrive(rec, device, vet = vet(rec, "restore"))
+        assertEquals(listOf(driveId to drive.path), known())
+
+        val smb = DriveRec(kind = "smb", label = "x", host = "NAS", port = 445, share = "Public", base = "/photos/")
+        assertTrue(DriveCheck.samePlace(smb, smb.copy(host = "nas", share = "public", base = "/photos", user = "other", label = "y")))
+        for (o in listOf(smb.copy(host = "nas2"), smb.copy(port = 139), smb.copy(share = "Other"), smb.copy(base = "/"), smb.copy(kind = "ftp")))
+            assertFalse(o.toString(), DriveCheck.samePlace(smb, o))
+        val ftp = DriveRec(kind = "ftp", label = "x", host = "NAS.local", port = 21, base = "/usb1/")
+        assertTrue(DriveCheck.samePlace(ftp, ftp.copy(host = "nas.local", base = "/usb1")))
+        for (o in listOf(ftp.copy(port = 2121), ftp.copy(base = "/usb2"), ftp.copy(host = "other.local"))) assertFalse(o.toString(), DriveCheck.samePlace(ftp, o))
+        val usb = DriveRec(kind = "folder", label = "x", path = "/storage/AAAA-1111", volume = "AAAA-1111")
+        assertTrue("the same volume under another path", DriveCheck.samePlace(usb, usb.copy(path = "/mnt/media_rw/AAAA-1111")))
+        assertFalse(DriveCheck.samePlace(usb, usb.copy(volume = "BBBB-2222")))
+        assertFalse("without a volume on both, by path", DriveCheck.samePlace(usb, usb.copy(volume = "", path = "/storage/BBBB-2222")))
+    }
+
+    @Test fun `a check with no copies or an index it cannot read says so and is not dated`() {
+        val b = backup()
+        var out = b.checkNow()                                                         // nothing backed up yet: no index on the drive
+        assertEquals(listOf<Any>(0, 0, "ARK Cleanup found no copies on Test drive to check."), listOf(out.copies, out.checked, out.text))
+        assertEquals("a check of nothing is not dated", 0L, b.store.load().checkedAt)
+        b.turn("periodic")                                                             // nothing to copy: its own check is not dated either
+        assertEquals(0L, b.store.load().checkedAt)
+
+        clock += hour
+        backedUp("a.jpg", "b.jpg", b = b)
+        val dated = b.store.load().checkedAt                                           // the run's own check, of copies it had
+        clock += 31 * day
+        val cannot = "ARK Cleanup could not read the list of copies on Test drive, so nothing was checked."
+        for (bad in listOf("", "{not json", """{"files": 3}""", "[1, 2]", "{\"files\": " + "[".repeat(100000))) {
+            indexFile().writeText(bad)
+            out = b.checkNow()
+            assertEquals(bad.take(20), listOf<Any>(-1, 0, cannot), listOf(out.copies, out.checked, out.text))
+            assertEquals(bad.take(20), dated, b.store.load().checkedAt)
+        }
+        val elsewhere = File(drive, "elsewhere.json").apply { writeText("""{"files": []}""") }
+        indexFile().delete()
+        Files.createSymbolicLink(indexFile().toPath(), elsewhere.toPath())             // a link is never read through: no index read
+        assertEquals(-1, b.checkNow().copies)
+        indexFile().delete()
+        indexFile().writeText("""{"files": [{"remote": "Pictures/a.jpg", "size": 1}]}""")   // no hash: no copy to check
+        out = b.checkNow()
+        assertEquals(0 to "ARK Cleanup found no copies on Test drive to check.", out.copies to out.text)
+    }
+
+    @Test fun `make room removes nothing while copies are damaged`() {
+        val (b, files) = backedUp("a.jpg", "c.jpg")
+        val (a, c) = files
+        b.store.change { it.room = "moved" }
+        spoil("Pictures/c.jpg")
+        clock += 31 * day
+        assertEquals(1, b.checkNow().damaged)
+        val t = b.turn("manual")                                                       // c is copied again; nothing is removed
+        assertEquals(1 to 0, t.copied to t.room.count)
+        assertTrue(a.isFile && c.isFile)
+        try { b.makeRoomNow(); fail("Make room now while copies are damaged") } catch (e: MoveError) {
+            assertEquals("some copies on Test drive are damaged; press OK first", e.reason)
+        }
+        assertTrue(a.isFile && c.isFile)
+
+        b.acknowledge()                                                                // the person has seen it: Make room goes on
+        clock += hour
+        assertTrue(b.turn("manual").room.count > 0)
+        assertFalse(a.exists() || c.exists())
+    }
+
+    @Test fun `a folder this phone will not open cannot be backed up`() {
+        file("Pictures/a.jpg")
+        file("Movies/clip.mp4")
+        val locked = File(phone, "Movies")
+        assertTrue(locked.setReadable(false, false))
+        val b = backup()
+        try {
+            assumeFalse("this account reads every folder", locked.list() != null)
+            val t = b.turn("periodic")
+            val st = b.store.load()
+            assertEquals(listOf<Any>(1, 0, 1, "denied", listOf("Movies")), listOf(t.copied, st.failures, st.cannot, st.cannotWhy, st.cannotNames))
+            val s = b.status()
+            assertEquals(listOf("cannot", "1 file cannot be backed up"), listOf(s.health, s.headline))
+            assertTrue(s.sentence, s.sentence.startsWith("ARK Cleanup is not allowed to read Movies. Everything else is safe. Last backed up today at "))
+            clock += hour
+            assertEquals("nothing new to copy: still said", 0 to 1, b.turn("periodic").copied to b.store.load().cannot)
+        } finally {
+            locked.setReadable(true, false)
+        }
+        clock += hour
+        assertEquals("once it may be read, its files are copied", 1, b.turn("periodic").copied)
+        assertEquals("safe" to 0, b.status().health to b.store.load().cannot)
     }
 
     @Test fun `when is said as today, yesterday or a date, in the phone's zone and its 12 or 24 hours`() {

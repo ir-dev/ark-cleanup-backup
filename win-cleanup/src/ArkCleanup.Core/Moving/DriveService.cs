@@ -453,6 +453,44 @@ public abstract class DriveService(ArkCleanupPolicy policy, ICredentialStore cre
         Beyond = conn.Choice.Beyond, Pin = conn.Choice.Beyond ? conn.Choice.Pin : null, PlainOk = conn.Choice.Beyond && conn.Choice.PlainOk,
     };
 
+    /// <summary>
+    /// Do two drive records name the same place (SPEC.md "The backup's id at another place")? The same kind and: for
+    /// FTP, the same host (letter case aside), port and folder (a trailing "/" aside); for a drive plugged into this PC,
+    /// any drive plugged in, since Windows may give it another letter and <see cref="OpenKnownAsync"/> already finds a
+    /// plugged-in drive by its marker wherever it is; for a shared folder, a mapped drive or a cloud folder, the same
+    /// path (letter case and a trailing separator aside).
+    /// </summary>
+    public static bool SamePlace(DriveRecord a, DriveRecord b)
+    {
+        if (a.Kind != b.Kind) return false;
+        if (a.Kind == DriveKind.Ftp)
+            return string.Equals(a.Host ?? "", b.Host ?? "", StringComparison.OrdinalIgnoreCase)
+                && (a.Port == 0 ? 21 : a.Port) == (b.Port == 0 ? 21 : b.Port)
+                && string.Equals(FtpFolder(a.FtpPath), FtpFolder(b.FtpPath), StringComparison.Ordinal);
+        if (a.Kind == DriveKind.Folder && a.PluggedIn && b.PluggedIn) return true;
+        return string.Equals(Trimmed(a.Path), Trimmed(b.Path), StringComparison.OrdinalIgnoreCase);
+
+        static string FtpFolder(string? p) => string.IsNullOrEmpty(p) ? "/" : p.TrimEnd('/') is { Length: > 0 } t ? t : "/";
+        static string Trimmed(string? p) => string.IsNullOrEmpty(p) ? "" : System.IO.Path.TrimEndingDirectorySeparator(p);
+    }
+
+    /// <summary>
+    /// A drive chosen for a move or for Bring everything back that carries the backup drive's id at another place than
+    /// the remembered drive (a copy of its ARK Cleanup folder, or the same drive at another address): the remembered
+    /// drive, so the sheet can refuse it with <see cref="MoveWords.HoldsBackupTitle"/> before anything is written there
+    /// (SPEC.md "The backup's id at another place"). Null when the drive may be used: no backup, no marker, another id,
+    /// or the backup's drive at its own place. Only reads the marker.
+    /// </summary>
+    public static async Task<DriveRecord?> HoldsBackupAsync(DriveConnection c, MoveStore store, CancellationToken ct)
+    {
+        string backupId = store.Backup().DriveId;
+        if (backupId.Length == 0) return null;
+        var marker = await DriveFiles.ReadMarkerAsync(c.Target, ct).ConfigureAwait(false);
+        if (marker is null || !string.Equals(marker.Id, backupId, StringComparison.Ordinal)) return null;
+        var known = store.Drive(backupId);
+        return known is not null && !SamePlace(known, RecordOf(c, marker, null, null)) ? known : null;
+    }
+
     /// <summary>Forget this drive: its record and its password.</summary>
     public void Forget(DriveRecord r, MoveStore store)
     {

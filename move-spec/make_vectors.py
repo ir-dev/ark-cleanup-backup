@@ -398,10 +398,15 @@ CHECK = [   # entries (id, size, checked ms), now (ms), max files, max bytes
     ([(f"g{i:03d}", 64 * MiB, 1000 - i) for i in range(12)], NOW, 200, 512 * MiB),
 ]
 
-CHECK_TEXT = [(0, 0, "Family Drive", 0), (1, 0, "Family Drive", 0), (5, 0, "Family Drive", 0), (5, 1, "Family Drive", 0),
-              (5, 3, "Family Drive", 0), (1, 1, "", 0), (0, 2, "x", 0), (200, 0, "OneDrive", 0), (-1, 0, "", 0),
-              (0, 0, "Family Drive", 1), (0, 0, "", 7), (1, 0, "Family Drive", 1), (3, 1, "Family Drive", 2),
-              (2, 0, "OneDrive", -1), (-1, 0, "Family Drive", 3)]
+CHECK_TEXT = [   # checked, bad, drive, skipped, copies (-1: the index could not be read)
+    (0, 0, "Family Drive", 0, 12), (1, 0, "Family Drive", 0, 12), (5, 0, "Family Drive", 0, 12),
+    (5, 1, "Family Drive", 0, 12), (5, 3, "Family Drive", 0, 12), (1, 1, "", 0, 1), (0, 2, "x", 0, 4),
+    (200, 0, "OneDrive", 0, 900), (-1, 0, "", 0, 3), (0, 0, "Family Drive", 1, 12), (0, 0, "", 7, 7),
+    (1, 0, "Family Drive", 1, 12), (3, 1, "Family Drive", 2, 12), (2, 0, "OneDrive", -1, 12),
+    (-1, 0, "Family Drive", 3, 12),
+    # added 2026-12-17: a missing or empty index, and one that cannot be read, are never "every copy was checked"
+    (0, 0, "Family Drive", 0, 0), (0, 0, "", 0, 0), (0, 0, "Family Drive", 0, -1), (0, 0, "", 0, -1),
+    (0, 0, "Family Drive", 2, -1), (0, 0, "Family Drive", 2, 0), (1, 0, "Family Drive", 0, 0)]
 
 DAMAGED = [("clip.mp4", 1), ("clip.mp4", 2), ("README", 1), (".hidden", 1), ("a.b.c.jpg", 3), ("x.", 1), ("clip.mp4", 0),
            ("clip (damaged).mp4", 1), ("IMG 1.JPG", 10)]
@@ -488,8 +493,8 @@ def third_round() -> dict:
         "check_pick": [(lambda es: {"entries": es, "now": now, "maxFiles": mf, "maxBytes": mb,
                                     "out": M.check_pick(es, now, mf, mb)})(
             [{"id": i, "size": z, "checked": c} for i, z, c in entries]) for entries, now, mf, mb in CHECK],
-        "check_text": [{"checked": c, "bad": b, "drive": d, "skipped": k, "out": M.check_text(c, b, d, k)}
-                       for c, b, d, k in CHECK_TEXT],
+        "check_text": [{"checked": c, "bad": b, "drive": d, "skipped": k, "copies": n,
+                        "out": M.check_text(c, b, d, k, n)} for c, b, d, k, n in CHECK_TEXT],
         "damaged_name": [{"name": n, "n": k, "out": M.damaged_name(n, k)} for n, k in DAMAGED],
         "runway": [{"free": f, "recent": r, "drive": d, "out": M.runway(f, r, d)} for f, r, d in RUNWAY],
         "nudge_due": [{"now": n, "last": a, "health": h, "out": M.nudge_due(n, a, h)} for n, a, h in NUDGE],

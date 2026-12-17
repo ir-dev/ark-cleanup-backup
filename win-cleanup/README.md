@@ -164,7 +164,13 @@ checks that the drive at that address holds the backup's own marker and never ma
 (`DriveFiles.ExpectMarkerAsync`): another drive, or a new disk, gets *This is not {drive}* and nothing changes (SPEC.md
 "Signing in again proves the drive"). Check my backup never looks up a network or device path (`\\server\…`) that the
 drive's index names outside the backup's folders (`BackupCheck.MayLookAt`), and Make room tests a place against the
-chosen folders before it looks at it, so a written-to drive cannot make Windows sign in to a server. All it shows
+chosen folders before it looks at it, so a written-to drive cannot make Windows sign in to a server. A drive that
+carries the backup drive's id at another place (`DriveService.SamePlace`; every drive plugged in counts as one place,
+since the backup finds its USB drive by its marker on any letter) is refused for a move and for Bring everything back
+with *{drive} holds your backup* (`DriveService.HoldsBackupAsync`), and taken only by Change. While a check's damaged
+copies wait for OK, Make room removes nothing. Check my backup never says "Every copy … was checked" of an index that
+is missing or cannot be read (`DriveFiles.LoadIndexAsync`), and a chosen folder Windows will not let the app open
+counts as one that cannot be backed up rather than as nothing to copy. All it shows
 is `BackupKeeper.Status()`; its jobs (a run, a check, Make room now) work in the background one at a time, and stop where
 they are when the window closes (a run's journal stays). Text from a drive (device names, file names) is only ever plain
 text.
@@ -239,13 +245,14 @@ Proven here (macOS, 2026-11-12):
 * **UI**: 12 headless tests render every page with Skia and drive the flows on the sample PC: clean all, list selection and
   the bar, Recycle Bin choice, the tick for "Worth a look", search and hide, Analyze and a Windows task, the Store edition,
   report-only policy, startup switches. The screenshots in `store/screenshots` come from them.
-* **Today's counts** (2026-12-17): Core 243 tests, 224 pass here and 19 are skipped (8 need Windows, 11 the FTP and SMB
-  test rig in `../move-spec/test-drive/`); UI 36, all pass. Fifteen of the UI tests are Back up by itself
+* **Today's counts** (2026-12-17): Core 247 tests, 228 pass here and 19 are skipped (8 need Windows, 11 the FTP and SMB
+  test rig in `../move-spec/test-drive/`); UI 37, all pass. Sixteen of the UI tests are Back up by itself
   (`BackupScreens.cs`), light and dark: set up by one choice and the first run; the damaged answer until OK; files that
   cannot be backed up; the card; both policies; the kinds hint and the last ticked folder; Make room now asking once;
   Bring everything back; a folder of your own; the Store edition's turns with no task; the installed edition's task kept
   in step, and refused, against a pretend Task Scheduler; what `--backup` starts; and **Sign in** finding another drive,
-  or a new disk, at the backup drive's address (nothing written or remembered) and then its own.
+  or a new disk, at the backup drive's address (nothing written or remembered) and then its own; and a drive that holds
+  the backup's folder at another place, refused for Bring everything back and taken by Change.
 * **Windows build**: `dotnet publish -r win-x64` from macOS produces `ArkCleanup.exe` (GUI) and `ark-cleanup-cli.exe` (console)
   with icon, version and manifest embedded, plus the Skia/ANGLE natives and the UI Automation backend; 109 MB, ~50 MB zipped.
 * **Deliverables** (`packaging/mac/build.sh`, 2026-11-12, `dist/1.0.0/`): portable zips, MSIs and organisation MSIX for x64 and

@@ -174,17 +174,18 @@ On the Mac and Windows, "tap" reads "click" in on-screen text (the video says "t
 | `{when}` | "today at {time}" · "yesterday at {time}" · "on {day} {month}" (another year: "on {day} {month} {year}"), such as "today at 7:42" or "on 1 December". `{time}` is hours and minutes the way the device writes them (its own 12- or 24-hour setting: "19:42", or "7:42 PM", with "12:05 AM" just after midnight); `{month}` is the English name. After "as of", `as_of(when)` drops the "on": "Safe as of 1 December". |
 | Backup: no drive | "No drive chosen yet" · **Choose a drive** (once a drive is chosen: **Change**) |
 | Backup: sign in found another drive | **This is not {drive}** · "Another drive answers at its address. ARK Cleanup backs up only to the drive it was set up with. If you replaced {drive}, choose the new one with Change." |
+| Drive: it holds the backup | **{drive} holds your backup** · "It has the same ARK Cleanup folder as {backup drive}, the drive your backup uses. To use it here, choose it for the backup with Change first." |
 | Backup: choosing the drive | "ARK Cleanup copies new photos and videos there and checks every copy. Nothing is removed from this {device}." |
 | Backup: room on the drive | the `text` of `runway(free, recent, {drive})`, under **Where**; shown as a caution when `tight` |
 | Backup: kinds hint | "Only photos and videos are copied from these folders. To include documents too, choose Everything in these folders." |
 | Backup: WhatsApp (phone) | "WhatsApp photos and videos" · **Add** (WhatsApp Business: "WhatsApp Business photos and videos") |
 | Backup: folders | "Keep at least one folder ticked." |
 | Backup: buttons | **Back up now** (while it runs: "Backing up…") · **Check my backup** · **Bring everything back** |
-| Check: progress and result | "Checking: {done} of {n}" · `check_text(checked, bad, {drive}, skipped)` · "Could not check your backup: {reason}." (busy: "ARK Cleanup is busy with the backup; try again in a moment") · otherwise "Last checked {when}." |
+| Check: progress and result | "Checking: {done} of {n}" · `check_text(checked, bad, {drive}, skipped, copies)` · "Could not check your backup: {reason}." (busy: "ARK Cleanup is busy with the backup; try again in a moment") · otherwise "Last checked {when}." |
 | Everyone: title | **Everyone on {drive}** |
 | Everyone: a row | `family_line(row, {device}, {size}, {when})`, such as "Pixel 8 (this phone) · 4212 files · 38 GB · safe as of today at 7:42" |
 | Everyone: notes | "As of {when}." (`as_of`) · with no other device there: "Other phones and computers at home can back up to {drive} too. Each gets its own folder and shows up here." |
-| Make room: now | **Make room now ({size})** · "Remove {n} files ({size}) from this {device}? Each one is safe on {drive}, and ARK Cleanup checks its copy again first. You can bring any of them back." · "Nothing could be removed just now." · "Could not make room: {reason}." |
+| Make room: now | **Make room now ({size})** · "Remove {n} files ({size}) from this {device}? Each one is safe on {drive}, and ARK Cleanup checks its copy again first. You can bring any of them back." · "Nothing could be removed just now." · "Could not make room: {reason}." (while copies are damaged: "Could not make room: some copies on {drive} are damaged; press OK first.") |
 | Reminder (phone) | title: the answer's headline · text: the answer's sentence · a tap opens the backup screen |
 | Notifications (phone) | "Allow notifications, so ARK Cleanup can tell you when the backup needs you." · **Allow** · **Not now** |
 
@@ -277,6 +278,19 @@ the numbered steps above under the video, and shows the steps alone when the vid
 - **Marker.** It tells the app that this is the same drive it saw before, even after the router hands out a new
   address. Create it at the first check if it is missing, except when signing in again to the backup's drive
   ("The answer's buttons"). Never decide by Wi-Fi name: on Android that needs location.
+- **The backup's id at another place.** Copying the whole `ARK Cleanup` folder copies the marker, so two drives
+  can carry one id ("The drive explains itself"), and a drive at home can come back at another address. When a
+  check finds the id of the backup's drive (`driveId`) at another place than the remembered drive, that drive takes
+  the remembered drive's place only when the person chose it for the backup (setting it up, or **Change**). Chosen
+  for a move or for **Bring everything back**, it is refused with "{drive} holds your backup" right after its marker
+  is read, before anything is written there, and the remembered drive, its password and the backup stay as they
+  were. Another place: another kind of drive; for a drive plugged in or a folder, another volume (when both records
+  have one) or another path; for a network drive or FTP, another host (letter case aside), port, share or folder;
+  for a cloud, another folder. On Windows every drive plugged in counts as one place: Windows hands out drive
+  letters freely, and the backup already finds its drive by the marker on whatever letter it has. A drive whose id
+  is not the backup's is remembered as before. (Added 2026-12-17,
+  after a security review: before, opening such a drive for Bring everything back made the backup go there, and
+  on a phone forgot the backup drive's password.)
 - **Index:**
   ```json
   {"app":"ARK Cleanup","v":1,"device":"<device name>","files":[
@@ -508,7 +522,11 @@ most), and `cannotWhy` keeps only `fat32` or `denied`. Android also keeps `nudge
   2. Connect; the marker id must be `driveId`. Not there: `wait_drive`. Signed out: `sign_in`. Never ask for a
      password from the background.
   3. Read the drive's index; list the folders; `backup_pick` gives the files, newest first (an entry marked
-     damaged is no copy, so its file goes again).
+     damaged is no copy, so its file goes again). A chosen folder, or a folder inside it, that is there but that
+     the app may not open is not "nothing to copy": it counts as one that cannot be backed up, with the reason
+     `denied` and the folder's name (added 2026-12-17, after a security review: before, a folder macOS or Android
+     would not let the app read made the answer "Everything is safe"). A chosen folder that is not there at all
+     is left out, as before.
   4. Each file goes through the same journal, chunks and check as a move, **but the original stays**:
      `… → checking → safe → done`, recorded in the index with `"kept": true`. A changed file goes again and is
      stored as `collision_name` next to the older version.
@@ -527,8 +545,8 @@ most), and `cannotWhy` keeps only `fat32` or `denied`. Android also keeps `nudge
      use by an app that is open" (a mail file Outlook keeps open, say), which waits in the same way: a file that is
      always open must not make the backup look late. `waiting` is the files
      picked, less those copied, those that cannot be and those that are gone. After a run that tried every file it
-     picked (nothing stopped it), `cannot`, `cannotWhy` and `cannotNames` are set from it; a run with nothing to
-     copy sets `cannot` to 0. A run cut short leaves them as they were.
+     picked (nothing stopped it), `cannot`, `cannotWhy` and `cannotNames` are set from it, the folders it may not
+     open first; a run with nothing to copy sets them from those folders alone (`cannot` 0 when there are none). A run cut short leaves them as they were.
 - **A run never blocks the person.** A move started by hand takes over: the backup stops after its current chunk,
   keeps its journal and carries on at the next run. While a move runs, a backup waits (`busy`).
 - **A full drive** stops the run (`full`); the next run tries again after `auto_retry_seconds`.
@@ -570,6 +588,11 @@ most), and `cannotWhy` keeps only `fat32` or `denied`. Android also keeps `nudge
   longer on the device, so nothing picks it).
 - The person can also do it by hand: the backup screen offers **Make room now** with the size it would free, asks
   once, then shows "Making room: {done} of {n}" in the backup status and the result when it has finished.
+- **Not while copies are damaged.** While `damaged` or `lost` is above 0 (a check found copies on the drive that
+  read wrong, and the person has not pressed **OK**), Make room removes nothing: a run leaves step 6 out, and
+  **Make room now** ends at once with "Could not make room: some copies on {drive} are damaged; press OK first."
+  A drive that damages files is wearing out, and the originals may soon be the only good copies. (Added
+  2026-12-17, after a security review.)
 
 ## Bring everything back
 
@@ -779,8 +802,13 @@ photo is wanted. So copies are read back while most originals are still around t
   can hold) is skipped and stops nothing. `checkedAt` is set only when a check went through everything it picked:
   one cut short is not dated, so the next run tries again. What it found is kept only while the backup still has
   the drive it checked: when another drive is chosen during a check, none of it is kept.
-- **What it says** when it ends: `check_text(checked, bad, {drive}, skipped)`, where `bad` is `damaged` + `lost`
-  of this check.
+- **What it says** when it ends: `check_text(checked, bad, {drive}, skipped, copies)`, where `bad` is `damaged` +
+  `lost` of this check and `copies` the number of `check_candidates` in the index, or -1 when the index is on the
+  drive but cannot be read (not JSON, or not an object with a `files` list; an empty file too). "Every copy … was
+  checked" is said only when the index holds copies and all of them were found right lately. With none, it says it
+  found no copies to check; with an index it could not read, that it could not read the list of copies. Neither is
+  dated (`checkedAt` stays), so the next run looks again. (Added 2026-12-17, after a security review: before, a
+  missing or unreadable index read as "Every copy on {drive} was checked in the last 30 days.")
 - The answer is `damaged` until the person presses **OK**. A drive that damages files is wearing out, and the
   sentence says so, because the family's next step is a new drive, not a setting.
 
@@ -1003,7 +1031,11 @@ through `family_rows` before it is shown.
   - and what the security review of 2026-12-17 found: **Sign in** on a drive whose marker is another drive's, or
     missing, says "This is not {drive}", keeps the backup's drive, writes nothing there and remembers nothing; with
     the right marker it signs in and a run follows; (Windows) an index entry whose `source` is a network path
-    outside the backup's folders is never looked at: its damaged copy is skipped, not called lost;
+    outside the backup's folders is never looked at: its damaged copy is skipped, not called lost; a drive with
+    the backup's id at another place is refused for a move and for Bring everything back ("{drive} holds your
+    backup", nothing written, the backup's drive and its password kept) and taken when chosen for the backup; a
+    check of an index with no copies, or one that cannot be read, says so and is not dated; Make room removes
+    nothing while copies are damaged; a chosen folder the app may not open counts in `cannot` as `denied`;
   - an automatic run checks at most once a day, and **Back up now** does not check;
   - room on the drive: the line, the caution, and no line for a drive that does not say;
   - a bigger drive: the `ARK Cleanup` folder copied to another folder carries on, copying only what is new;

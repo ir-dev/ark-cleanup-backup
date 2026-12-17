@@ -440,7 +440,7 @@ public class MoveCoreTests
         }
         foreach (var e in Section("check_text"))
             Assert.Equal(Str(e, "out"), MoveCore.CheckText(e.GetProperty("checked").GetInt64(), e.GetProperty("bad").GetInt64(), Str(e, "drive"),
-                e.GetProperty("skipped").GetInt64()));
+                e.GetProperty("skipped").GetInt64(), e.GetProperty("copies").GetInt64()));
         foreach (var e in Section("damaged_name"))
             Assert.Equal(Str(e, "out"), MoveCore.DamagedName(Str(e, "name")!, e.GetProperty("n").GetInt32()));
     }

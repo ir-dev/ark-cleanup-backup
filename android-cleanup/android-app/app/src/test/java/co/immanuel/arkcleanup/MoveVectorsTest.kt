@@ -259,7 +259,7 @@ class MoveVectorsTest {
     }
 
     @Test fun checkText() = rows("check_text").forEach {
-        assertEquals(it.toString(), it.getString("out"), MoveCore.checkText(it.getLong("checked"), it.getLong("bad"), it.getString("drive"), it.getLong("skipped")))
+        assertEquals(it.toString(), it.getString("out"), MoveCore.checkText(it.getLong("checked"), it.getLong("bad"), it.getString("drive"), it.getLong("skipped"), it.getLong("copies")))
     }
 
     @Test fun damagedName() = rows("damaged_name").forEach { assertEquals(it.toString(), it.getString("out"), MoveCore.damagedName(it.getString("name"), it.getInt("n"))) }

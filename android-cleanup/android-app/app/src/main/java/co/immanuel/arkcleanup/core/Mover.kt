@@ -353,17 +353,50 @@ object DriveCheck {
     }
 
     /**
+     * Do two drive records name the same place (SPEC.md "The backup's id at another place")? The same kind and, for a
+     * drive plugged in or a folder, the same volume when both records have one, else the same path; for SMB, the same
+     * host (letter case aside), port, share (letter case aside) and folder; for FTP, the same host (letter case aside),
+     * port and folder; for a cloud, the same folder.
+     */
+    fun samePlace(a: DriveRec, b: DriveRec): Boolean {
+        if (a.kind != b.kind) return false
+        fun folder(s: String) = s.trimEnd('/').ifEmpty { "/" }
+        return when (a.kind) {
+            "folder" -> if (a.volume.isNotEmpty() && b.volume.isNotEmpty()) a.volume == b.volume else a.path.trimEnd('/') == b.path.trimEnd('/')
+            "smb" -> a.host.equals(b.host, ignoreCase = true) && a.port == b.port && a.share.equals(b.share, ignoreCase = true) && folder(a.base) == folder(b.base)
+            "ftp" -> a.host.equals(b.host, ignoreCase = true) && a.port == b.port && folder(a.base) == folder(b.base)
+            else -> folder(a.base) == folder(b.base) && a.path.trimEnd('/') == b.path.trimEnd('/')
+        }
+    }
+
+    /**
+     * [check]'s `vet` for a drive chosen for `purpose` ("move", "backup" or "restore"): a drive that carries the
+     * backup's id (`backupId`) at another place than the remembered drive throws [HoldsBackup] before anything is
+     * written there, unless it was chosen for the backup itself (setting it up, or Change, which may move the backup to
+     * a copy of its folder). A drive whose id is not the backup's passes. SPEC.md "The backup's id at another place".
+     */
+    fun holdsBackup(rec: DriveRec, purpose: String, backupId: String, drives: Drives): (String) -> Unit = { found ->
+        if (purpose != "backup" && backupId.isNotEmpty() && found == backupId) {
+            val known = drives.get(found)
+            if (known != null && !samePlace(known, rec)) throw HoldsBackup(rec.label, known.label)
+        }
+    }
+
+    /**
      * Connect, make sure ARK Cleanup's folders and the marker are there, and measure the drive.
      *
      * `expect`: signing in again to the backup's drive (SPEC.md "Signing in again proves the drive"). Its marker must
      * be that id: another one, or none, throws [NotThisDrive] (`label`: the drive's name, for the words) before
-     * anything is written, so no marker is ever made on whatever answered at the drive's address.
+     * anything is written, so no marker is ever made on whatever answered at the drive's address. `vet`: called with
+     * the marker's id when the drive has one, before anything is written ([holdsBackup]); it throws to refuse the drive.
      */
-    fun check(dest: Dest, device: String, measure: Boolean = true, expect: String? = null, label: String = ""): CheckResult {
+    fun check(dest: Dest, device: String, measure: Boolean = true, expect: String? = null, label: String = "", vet: ((String) -> Unit)? = null): CheckResult {
         dest.connect()
-        if (expect != null && readMarker(dest) != expect) throw NotThisDrive(label)
+        val found = readMarker(dest)
+        if (expect != null && found != expect) throw NotThisDrive(label)
+        if (found != null) vet?.invoke(found)
         dest.makedirs(MoveCore.ROOT)
-        var id = readMarker(dest)
+        var id = found ?: readMarker(dest)
         if (id == null) {
             id = UUID.randomUUID().toString()
             dest.writeText(MoveCore.ROOT + "/" + MoveCore.MARKER, JSONObject().put("app", "ARK Cleanup").put("v", 1).put("id", id).put("created", nowIso()).toString())
@@ -608,11 +641,12 @@ class Mover(
         return Triple(files, itemRecs, left)
     }
 
-    /** Check the drive and work out what goes, with room and time. Nothing is moved yet. */
-    fun plan(items: List<Picked>, rec: DriveRec, device: String, sourceOf: (Folder, Entry) -> String?, relative: (String, String) -> String): Plan {
+    /** Check the drive and work out what goes, with room and time. Nothing is moved yet. `vet`: as [DriveCheck.check]'s. */
+    fun plan(items: List<Picked>, rec: DriveRec, device: String, sourceOf: (Folder, Entry) -> String?, relative: (String, String) -> String,
+             vet: ((String) -> Unit)? = null): Plan {
         if (busy() && job?.status !in setOf("done", "stopped", "failed")) throw MoveError("a move is already running")
         val d = makeDest(rec)
-        val info = try { DriveCheck.check(d, device, d.measured) } finally { try { d.close() } catch (e: Exception) { } }
+        val info = try { DriveCheck.check(d, device, d.measured, vet = vet) } finally { try { d.close() } catch (e: Exception) { } }
         val speed = info.speed ?: Speed(0.0, 0.0, 0.0, nowIso())
         val tls = (d as? TlsAware)?.tls ?: rec.tls
         val pin = (d as? TlsAware)?.pin ?: rec.pin
@@ -630,10 +664,11 @@ class Mover(
      * /api/drives/check). The same check as before a move (the marker, this phone's folder, the Read me), without the
      * speed test. Answers the drive as it is remembered, and its free room (-1: it does not say). `expect`: signing in
      * again to the backup's drive, whose marker must be there ([DriveCheck.check]); refused, nothing is remembered.
+     * `vet`: as [DriveCheck.check]'s ([DriveCheck.holdsBackup]); refused, nothing is remembered either.
      */
-    fun checkDrive(rec: DriveRec, device: String, expect: String? = null): Pair<DriveRec, Long> {
+    fun checkDrive(rec: DriveRec, device: String, expect: String? = null, vet: ((String) -> Unit)? = null): Pair<DriveRec, Long> {
         val d = makeDest(rec)
-        val info = try { DriveCheck.check(d, device, measure = false, expect = expect, label = rec.label) } finally { try { d.close() } catch (e: Exception) { } }
+        val info = try { DriveCheck.check(d, device, measure = false, expect = expect, label = rec.label, vet = vet) } finally { try { d.close() } catch (e: Exception) { } }
         val tls = (d as? TlsAware)?.tls ?: rec.tls
         val pin = (d as? TlsAware)?.pin ?: rec.pin
         // The speed measured before an earlier move stays; a drive seen for the first time has none yet.
@@ -1384,10 +1419,21 @@ class Mover(
 }
 
 /** The index of this device's files on a drive (SPEC.md "Index"), or a new one. Entries and keys of other apps stay as they are. */
-fun readIndex(dest: Dest, device: String): JSONObject {
+fun readIndex(dest: Dest, device: String): JSONObject = loadIndex(dest, device).first
+
+/**
+ * [readIndex], and whether the index could be read: false when something is there that is not an index (not JSON, or
+ * not an object with a "files" list; an empty file too) or that the drive would not let be read. Nothing there at all is
+ * no index yet, and reads as true (SPEC.md "Check my backup", what it says).
+ */
+fun loadIndex(dest: Dest, device: String): Pair<JSONObject, Boolean> {
     val rel = MoveCore.ROOT + "/" + MoveCore.deviceFolder(device) + "/" + MoveCore.INDEX
-    val idx = try { dest.readText(rel)?.let { JSONObject(it) } } catch (e: org.json.JSONException) { null }
-    return if (idx?.optJSONArray("files") != null) idx else JSONObject().put("app", "ARK Cleanup").put("v", 1).put("device", device).put("files", JSONArray())
+    val text = dest.readText(rel)
+    val idx = try { text?.let { JSONObject(it) } } catch (e: org.json.JSONException) { null } catch (e: StackOverflowError) { null }
+    if (idx?.optJSONArray("files") != null) return idx to true
+    // readText answers null both for nothing there and for a read the drive refused: its size tells them apart.
+    val readable = text == null && try { dest.size(rel) < 0 } catch (e: Exception) { false }
+    return JSONObject().put("app", "ARK Cleanup").put("v", 1).put("device", device).put("files", JSONArray()) to readable
 }
 
 /** "2026-12-03T10:00:00Z" as milliseconds since 1970; 0 when it cannot be read. */

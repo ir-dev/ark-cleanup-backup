@@ -122,7 +122,9 @@ The panel directly under the three cards. Rules and wording: [../move-spec/SPEC.
 * **Make room by itself** (off by default): removes originals that are safe on the drive: those safe for 30 days,
   only when the Mac is almost full, or each one as soon as its copy is checked (in the same run). **Make room now** does it once, after asking, in the background.
   Just before each removal the copy is read back from the drive and compared with the original (SHA-256 of both,
-  `Backup._same_copy`); a copy that is gone or differs keeps its original and is copied again at the next run. The
+  `Backup._same_copy`); a copy that is gone or differs keeps its original and is copied again at the next run. While
+  a check's damaged copies wait for **OK**, Make room removes nothing (a run leaves it out; **Make room now** says
+  "Could not make room: some copies on … are damaged; press OK first."). The
   drive's index never decides what is removed: only files the backup itself would copy today, in a chosen folder
   and of the kinds chosen, are candidates (`backup.would_back_up`). What it removed shows under *Moved to a drive*,
   with *Bring back*.
@@ -149,7 +151,9 @@ The panel directly under the three cards. Rules and wording: [../move-spec/SPEC.
   one whose original is here but no longer backed up is marked `damaged` in the index; one whose original is gone is
   marked and named in the answer. An original this Mac cannot look at just now (no permission, a disk not
   connected) leaves the copy for next time: it is never called lost. A marked entry is no copy anywhere
-  (`movecore.is_damaged`). `checkedAt` moves on only when a check went through everything it picked. It never
+  (`movecore.is_damaged`). `checkedAt` moves on only when a check went through everything it picked and the index
+  held copies: an index that is missing or holds none says "ARK Cleanup found no copies on … to check.", and one
+  that is there but cannot be read (`mover.load_index`) says so; neither is "Every copy … was checked". It never
   deletes anything, here or on the drive.
 * **The drive explains itself:** the drive check writes `ARK Cleanup/Read me first.txt` (`mover.ensure_readme`,
   `movecore.readme_text`): what the folder is, how to get the files back with or without the app, and how to move to
@@ -158,7 +162,12 @@ The panel directly under the three cards. Rules and wording: [../move-spec/SPEC.
   the family adds to it are kept.
 * **Files that cannot be backed up:** a file over 4 GB on a FAT32 drive, or one the app may not read, is counted in
   `cannot` (with the reason and up to three names) instead of failing the run, so the rest is copied and the answer
-  never turns into "Not backed up for 8 days" because of one file.
+  never turns into "Not backed up for 8 days" because of one file. A chosen folder macOS will not let the app open
+  (`list_files`' `denied`) counts the same way, by its name, rather than as nothing to copy.
+* **A copy of the backup's drive:** a drive that carries the backup drive's marker id at another place (its
+  `ARK Cleanup` folder copied, or the drive at another address: `mover.same_place`) is refused for a move and for
+  Bring everything back, before anything is written ("{drive} holds your backup", `mover.holds_backup`), and the
+  backup keeps its drive. Chosen for the backup with Change, it takes the drive's place.
 * **What it keeps:** `backup.json` (the choices and the last run, `since`, what the last check found, the files that
   cannot be backed up),
   `backed.json` (what is already safe, so a run need not read the drive first), `family.json` (what the last run saw

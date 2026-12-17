@@ -392,7 +392,7 @@
     $("mvPlanBox").innerHTML = moving && drive.kind !== "cloud" ? '<p class="sub small">Measuring how fast it writes and reads. This takes a few seconds.</p>' : "";
     $("mvPlanActions").innerHTML = btn("pick", "Pick again", "ghost");
     show("mvCheck");
-    const body = moving ? { ids: M.ids, drive } : { drive };
+    const body = moving ? { ids: M.ids, drive } : { drive, for: M.purpose };
     if (password != null) body.password = password;
     if (!moving && M.expect) body.expect = M.expect;
     let got;
@@ -405,6 +405,7 @@
           "The user name or password was not accepted.");
       }
       $("mvCheckTitle").textContent = e.code === "NotTheDrive" ? "This is not " + (drive.label || "your drive")
+        : e.code === "HoldsBackup" ? (drive.label || "This drive") + " holds your backup"
         : TRUST[e.code] ? TRUST[e.code][0] : "ARK Cleanup could not use this drive";
       $("mvLines").innerHTML = "";
       $("mvPlanBox").innerHTML = para("warn", TRUST[e.code] ? TRUST[e.code][1] : e.message);

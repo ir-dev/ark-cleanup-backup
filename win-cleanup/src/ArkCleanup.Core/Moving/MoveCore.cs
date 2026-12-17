@@ -1152,13 +1152,17 @@ public static class MoveCore
 
     /// <summary>
     /// What Check my backup says when it has finished. checked: copies read back; bad: those that read wrong; skipped:
-    /// copies it picked but could not look at just now (they come first again next time). See movecore.check_text.
+    /// copies it picked but could not look at just now (they come first again next time); copies: how many copies the
+    /// index holds (<see cref="CheckCandidates"/>), or -1 when the index is on the drive but cannot be read. "Every copy
+    /// … was checked" is said only when there are copies and none was due. See movecore.check_text.
     /// </summary>
-    public static string CheckText(long checkedCopies, long bad, string? drive, long skipped = 0)
+    public static string CheckText(long checkedCopies, long bad, string? drive, long skipped, long copies)
     {
         string d = string.IsNullOrEmpty(drive) ? "the drive" : drive;
         if (checkedCopies <= 0)
             return skipped > 0 ? "Could not check the copies on " + d + " just now. ARK Cleanup tries again later."
+                : copies < 0 ? "ARK Cleanup could not read the list of copies on " + d + ", so nothing was checked."
+                : copies == 0 ? "ARK Cleanup found no copies on " + d + " to check."
                 : "Every copy on " + d + " was checked in the last " + Num(CheckRestDays) + " days.";
         string text = Plural(checkedCopies, "Checked 1 copy on ", "Checked {n} copies on ") + d + ".";
         text += bad <= 0 ? checkedCopies == 1 ? " It is intact." : " All of them are intact."

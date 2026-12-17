@@ -114,6 +114,16 @@ class NotTheDrive(MoveError):
                          "with. If you replaced %s, choose the new one with Change." % d)
 
 
+class HoldsBackup(MoveError):
+    """A drive chosen for a move or for Bring everything back carries the backup drive's id but is at another place: a
+    copy of its ARK Cleanup folder, or the same drive at another address (SPEC.md "The backup's id at another place").
+    Nothing was written there. The screen's title is "{drive} holds your backup"; this is the sentence under it."""
+
+    def __init__(self, backup: str = ""):
+        super().__init__("It has the same ARK Cleanup folder as %s, the drive your backup uses. To use it here, choose "
+                         "it for the backup with Change first." % (backup or "the drive"))
+
+
 def check_home(host: str, port: int = 0) -> List[str]:
     """Resolve host and refuse unless every address it gives is on the home network. Returns the addresses."""
     h = (host or "").strip()

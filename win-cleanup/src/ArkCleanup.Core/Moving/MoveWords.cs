@@ -193,6 +193,15 @@ public static class MoveWords
     public static string NotTheDriveTitle(string drive) => $"This is not {(drive.Length > 0 ? drive : "your drive")}";
     public static string NotTheDriveText(string drive) =>
         $"Another drive answers at its address. ARK Cleanup backs up only to the drive it was set up with. If you replaced {(drive.Length > 0 ? drive : "the drive")}, choose the new one with Change.";
+    /// <summary>
+    /// A drive chosen for a move or for Bring everything back carries the backup drive's id at another place (a copy of
+    /// its ARK Cleanup folder, or the same drive at another address): SPEC.md "The backup's id at another place".
+    /// </summary>
+    public static string HoldsBackupTitle(string drive) => $"{(drive.Length > 0 ? drive : "This drive")} holds your backup";
+    public static string HoldsBackupText(string backup) =>
+        $"It has the same ARK Cleanup folder as {(backup.Length > 0 ? backup : "the drive")}, the drive your backup uses. To use it here, choose it for the backup with Change first.";
+    /// <summary>Why Make room removes nothing while copies a check found damaged wait for OK (SPEC.md "Not while copies are damaged"); follows "Could not make room: ".</summary>
+    public static string RoomWhileDamaged(string? drive) => $"some copies on {(string.IsNullOrEmpty(drive) ? "the drive" : drive)} are damaged; press OK first";
     public const string BackupKindsHint = "Only photos and videos are copied from these folders. To include documents too, choose Everything in these folders.";
     public const string BackupKeepOne = "Keep at least one folder ticked.";
     /// <summary>The answer's buttons that are not words of their own elsewhere (<see cref="MoveCore.HealthWords"/> writes them; also <see cref="BackupNow"/> and <see cref="SignIn"/>).</summary>

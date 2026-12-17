@@ -993,13 +993,19 @@ def check_pick(entries: Iterable[Dict], now_ms: int, max_files: int = CHECK_FILE
     return out
 
 
-def check_text(checked: int, bad: int, drive: str, skipped: int = 0) -> str:
+def check_text(checked: int, bad: int, drive: str, skipped: int, copies: int) -> str:
     """What Check my backup says when it has finished. checked: copies read back; bad: those that read wrong; skipped:
-    copies it picked but could not look at just now (they come first again next time)."""
+    copies it picked but could not look at just now (they come first again next time); copies: how many copies the
+    index holds (check_candidates), or -1 when the index is on the drive but cannot be read. "Every copy ... was
+    checked" is said only when there are copies and none was due: never for an index that is missing or unreadable."""
     drive = drive or "the drive"
     if checked <= 0:
         if skipped > 0:
             return "Could not check the copies on " + drive + " just now. ARK Cleanup tries again later."
+        if copies < 0:
+            return "ARK Cleanup could not read the list of copies on " + drive + ", so nothing was checked."
+        if copies == 0:
+            return "ARK Cleanup found no copies on " + drive + " to check."
         return "Every copy on " + drive + " was checked in the last %d days." % CHECK_REST_DAYS
     out = _n(checked, "Checked 1 copy on ", "Checked {n} copies on ") + drive + "."
     if bad <= 0:
