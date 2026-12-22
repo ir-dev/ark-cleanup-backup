@@ -128,8 +128,10 @@ Finding ids are stable across scans (rule + path hash), so `clean --ids` can act
 
 * ARK Cleanup runs as the user (`asInvoker`). Windows-level tasks run in a separate copy of `ArkCleanup.exe --elevated <pipe>`, started
   with one UAC prompt per session (MSI, portable, organisation MSIX), never in the Store edition.
-* The app and the helper talk over a named pipe created with `PipeOptions.CurrentUserOnly` on both ends, so only the same
-  Windows user can connect; the pipe name is random per session.
+* The app and the helper talk over a named pipe with a random name per session. Only the same Windows user (and elevated
+  administrators, for a person who typed an administrator's password at the prompt) can open it, and the helper serves the
+  pipe only after checking that the process at the other end runs the same `ArkCleanup.exe` file it does
+  (`ElevationPipe` in `WindowsPlatform.cs`; not `PipeOptions.CurrentUserOnly`, which always refuses across elevation).
 * The helper accepts only **task ids from a fixed list** (`SystemTaskIds`); no paths, commands or file names cross the boundary.
   Each task finds its targets again itself (shadow copies by id from its own query, driver packages from its own
   supersession analysis, profiles from the registry with SID validation) and uses Windows' own mechanism (DISM, Disk Cleanup

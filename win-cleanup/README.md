@@ -268,9 +268,13 @@ Proven here (macOS, 2026-11-12):
 **Not yet proven**, because this Mac has no Windows:
 
 * ARK Cleanup has **never run on a real Windows PC**. The Windows-only code (P/Invoke, registry, shell, DISM/cleanmgr/pnputil/vssadmin
-  invocations, the UAC launch) is compiled and reviewed but unexecuted. The 7 Windows-only tests in `WindowsTests` (junctions,
-  hard links, allocated size, the real Recycle Bin, registry policy, known folders + installed apps + the inspector, the same-user pipe)
-  run in the GitHub workflow on `windows-latest` once this folder is pushed.
+  invocations, the UAC launch) is compiled and reviewed but unexecuted. The Windows-only tests in `WindowsTests` (junctions,
+  hard links, allocated size, the real Recycle Bin, registry policy, known folders + installed apps + the inspector, the elevation
+  pipe, and a pipe made by another program refused) run in the GitHub workflow on `windows-latest` once this folder is pushed.
+* First run of the installed MSI on Windows 11 (2026-12-22): **Measure everything** said "The administrator helper did not
+  answer". The helper got through UAC but refused the app's pipe, because `PipeOptions.CurrentUserOnly` compares the pipe's owner
+  with an elevated token's owner (the Administrators group). Fixed with `ElevationPipe` (`WindowsPlatform.cs`); a helper that
+  stops early is now reported at once, in plain words.
 * None of the packages has been **installed** on Windows: MSI install/upgrade/uninstall, `Add-AppxPackage` of the MSIX
   (format and signatures were checked offline, not by Windows' own installer), and Partner Center's package validation.
   Wine was not an option (Homebrew disabled its cask for failing Gatekeeper).

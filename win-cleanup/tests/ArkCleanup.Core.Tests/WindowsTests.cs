@@ -186,20 +186,58 @@ public class WindowsTests
     }
 
     [Fact]
-    public async Task The_elevation_pipe_accepts_the_same_user_only_pipe_options()
+    public async Task The_elevation_pipe_connects_the_app_and_its_helper()
     {
         OnlyOnWindows();
-        string name = "ARK-Cleanup-test-" + Guid.NewGuid().ToString("N")[..8];
-        await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        string name = ElevationPipe.NewName();
+        await using var server = ElevationPipe.CreateServer(name);
         var accept = server.WaitForConnectionAsync();
-        await client.ConnectAsync(5000);
+        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var client = await ElevationPipe.ConnectToAppAsync(name, wait.Token);   // same program at both ends here
         await accept;
         var worker = new ElevatedWorker(new NoTasks(), ArkCleanupPolicy.None, AuditLog.None);
         var serving = worker.ServeAsync(client);
         await using var session = new ElevationSession(server);
         Assert.True(await session.HandshakeAsync(CancellationToken.None));
         Assert.True((await session.RunAsync(SystemTaskIds.Analyze)).Ok);
+    }
+
+    [Fact]
+    public async Task The_helper_refuses_a_pipe_another_program_made()
+    {
+        OnlyOnWindows();
+        string name = ElevationPipe.NewName();
+        string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        using var squatter = Process.Start(new ProcessStartInfo(powershell)
+        {
+            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command",
+                $"$s = New-Object System.IO.Pipes.NamedPipeServerStream('{name}', 'InOut', 1); $s.WaitForConnection(); Start-Sleep -Seconds 5" },
+            UseShellExecute = false, CreateNoWindow = true,
+        })!;
+        try
+        {
+            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ElevationPipe.ConnectToAppAsync(name, wait.Token));
+        }
+        finally { squatter.Kill(); }
+    }
+
+    [Fact]
+    public void Same_file_is_told_by_identity_not_spelling()
+    {
+        OnlyOnWindows();
+        string dir = Directory.CreateTempSubdirectory("ark-samefile-").FullName;
+        try
+        {
+            string a = Path.Combine(dir, "a.exe"), b = Path.Combine(dir, "b.exe");
+            File.WriteAllText(a, "a");
+            File.WriteAllText(b, "b");
+            Assert.True(ElevationPipe.SameFile(a, a.ToUpperInvariant().Replace('\\', '/')));
+            Assert.False(ElevationPipe.SameFile(a, b));
+            Assert.False(ElevationPipe.SameFile(a, Path.Combine(dir, "missing.exe")));
+            Assert.Equal(Path.GetFullPath(Environment.ProcessPath!), ElevationPipe.ProcessImage((uint)Environment.ProcessId), ignoreCase: true);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private sealed class NoTasks : ISystemTaskRunner
